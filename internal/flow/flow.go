@@ -1,0 +1,544 @@
+// Package flow wires the recording state machine to the provider and
+// insertion services. It mirrors the transcribe → refine → insert tail of the
+// original RecordingMachine.process() for the first-version modes.
+package flow
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/yohoia/mygo-sayrel/internal/audio"
+	appcontext "github.com/yohoia/mygo-sayrel/internal/context"
+	"github.com/yohoia/mygo-sayrel/internal/history"
+	"github.com/yohoia/mygo-sayrel/internal/insertion"
+	"github.com/yohoia/mygo-sayrel/internal/learning"
+	"github.com/yohoia/mygo-sayrel/internal/providers"
+	"github.com/yohoia/mygo-sayrel/internal/recording"
+	"github.com/yohoia/mygo-sayrel/internal/settings"
+)
+
+// sampleRate mirrors AUDIO.SAMPLE_RATE.
+const sampleRate = 16000
+
+// Config mirrors the subset of Settings the first-version flow consumes.
+type Config struct {
+	DictationMode         recording.Mode
+	AutoDetectLanguage    bool
+	TranscriptionLanguage string // "" mirrors null
+	PreferredLanguages    []string
+	PolishLevel           string // raw | light | strong
+	WritingStyle          string // neutral | formal | casual | concise
+	AutoPunctuation       bool
+	AddTrailingSpace      bool
+	CustomInstructions    string
+	SendFocusedAppContext bool
+	SendScreenContext     bool
+	HistoryEnabled        bool
+	SaveAudio             bool
+	DictionaryLearning    bool
+	Providers             providers.ServiceProviders
+}
+
+// Clone returns a deep copy of the config slices so sessions do not share
+// mutable state with the live settings.
+func (c Config) Clone() Config {
+	out := c
+	out.PreferredLanguages = append([]string(nil), c.PreferredLanguages...)
+	out.Providers = providers.ServiceProviders{
+		Profiles:      append([]providers.Profile(nil), c.Providers.Profiles...),
+		Transcription: cloneSelection(c.Providers.Transcription),
+		Refinement:    cloneSelection(c.Providers.Refinement),
+	}
+	for i := range out.Providers.Profiles {
+		out.Providers.Profiles[i].Models = append([]string(nil), c.Providers.Profiles[i].Models...)
+	}
+	return out
+}
+
+func cloneSelection(s *providers.Selection) *providers.Selection {
+	if s == nil {
+		return nil
+	}
+	copy := *s
+	return &copy
+}
+
+// ProviderPresets mirrors the first-version provider presets (DeepSeek
+// refinement, Qwen ASR transcription). Profiles are enabled only when their
+// API key is present, matching how an enabled preset plus a configured key
+// would look in the persisted state.
+func ProviderPresets(qwenAPIKey, deepseekAPIKey string) providers.ServiceProviders {
+	qwen := providers.Profile{
+		ID:         "asr-aliyun_qwen",
+		PresetID:   "asr-aliyun_qwen",
+		Name:       "Alibaba Cloud",
+		Enabled:    qwenAPIKey != "",
+		Endpoint:   "wss://dashscope.aliyuncs.com/api-ws/v1/realtime",
+		APIKey:     qwenAPIKey,
+		Models:     []string{"qwen-audio-3.1-asr-flash-message", "qwen-audio-3.1-asr-flash-streaming", "fun-asr-realtime", "qwen3-asr-flash", "fun-asr-flash-2026-06-15"},
+		Service:    providers.ServiceTranscription,
+		Protocol:   "qwen-asr",
+		ResourceID: "volc.bigasr.sauc.duration",
+		APIVersion: "2024-10-21",
+	}
+	deepseek := providers.Profile{
+		ID:           "llm-deepseek",
+		PresetID:     "llm-deepseek",
+		Name:         "DeepSeek",
+		Enabled:      deepseekAPIKey != "",
+		Endpoint:     "https://api.deepseek.com/v1",
+		APIKey:       deepseekAPIKey,
+		Models:       []string{"deepseek-flash", "deepseek-v4-pro"},
+		Service:      providers.ServiceRefinement,
+		Protocol:     "openai-chat",
+		ThinkingMode: "auto",
+		ResourceID:   "volc.bigasr.sauc.duration",
+		APIVersion:   "2024-10-21",
+	}
+	state := providers.ServiceProviders{Profiles: []providers.Profile{qwen, deepseek}}
+	if qwen.Enabled && providers.ProviderConfigurationIssue(qwen) == "" {
+		state.Transcription = &providers.Selection{ProviderID: qwen.ID, Model: "qwen3-asr-flash"}
+	}
+	if deepseek.Enabled && providers.ProviderConfigurationIssue(deepseek) == "" {
+		state.Refinement = &providers.Selection{ProviderID: deepseek.ID, Model: "deepseek-flash"}
+	}
+	return state
+}
+
+// DefaultConfig mirrors the original defaults plus the first-version
+// provider presets, for the pre-settings bootstrap used by tests.
+func DefaultConfig(qwenAPIKey, deepseekAPIKey string) Config {
+	return Config{
+		DictationMode:         recording.ModeVoiceTranscript,
+		AutoDetectLanguage:    true,
+		PolishLevel:           "light",
+		WritingStyle:          "neutral",
+		AutoPunctuation:       true,
+		AddTrailingSpace:      true,
+		SendFocusedAppContext: true,
+		SendScreenContext:     false,
+		HistoryEnabled:        true,
+		SaveAudio:             true,
+		DictionaryLearning:    false,
+		Providers:             ProviderPresets(qwenAPIKey, deepseekAPIKey),
+	}
+}
+
+// ConfigFromSettings maps a persisted settings object onto the subset of
+// settings the first-version flow consumes. It is the single bridge between
+// the settings store and the recording controller.
+func ConfigFromSettings(s settings.Settings) Config {
+	return Config{
+		DictationMode:         s.DictationMode,
+		AutoDetectLanguage:    s.AutoDetectLanguage,
+		TranscriptionLanguage: s.TranscriptionLanguage,
+		PreferredLanguages:    s.PreferredLanguages,
+		PolishLevel:           s.PolishLevel,
+		WritingStyle:          s.WritingStyle,
+		AutoPunctuation:       s.AutoPunctuation,
+		AddTrailingSpace:      s.AddTrailingSpace,
+		CustomInstructions:    s.CustomInstructions,
+		SendFocusedAppContext: s.SendFocusedAppContext,
+		SendScreenContext:     s.SendScreenContext,
+		HistoryEnabled:        s.HistoryEnabled,
+		SaveAudio:             s.SaveAudio,
+		DictionaryLearning:    s.DictionaryLearning,
+		Providers:             s.ServiceProviders,
+	}
+}
+
+// AudioSink persists an encoded Ogg/Opus recording and returns the path it
+// was written to, mirroring the onAudioEncoded callback in recordingMachine.ts.
+// Keeping it as a small interface lets the flow stay free of filesystem and
+// app concerns.
+type AudioSink interface {
+	WriteAudio(id string, ogg []byte) (string, error)
+}
+
+// Learning is the dictionary-learning dependency. The concrete
+// *learning.Manager implements it; flow keeps the interface to stay testable.
+type Learning interface {
+	CaptureSnapshot() *insertion.InputSnapshot
+	TrackInsertedDictation(input learning.TrackInput)
+}
+
+// Controller implements recording.Handler with the first-version providers.
+type Controller struct {
+	config   Config
+	insert   *insertion.Service
+	history  history.Sink
+	audio    AudioSink
+	learning Learning
+	seq      uint64
+}
+
+// New returns a Controller bound to config and the insertion service.
+func New(config Config, insert *insertion.Service, sinks ...history.Sink) *Controller {
+	return NewWithAudio(config, insert, nil, sinks...)
+}
+
+// NewWithAudio returns a Controller bound to config, the insertion service,
+// an optional audio sink, and optional history sinks. It mirrors New and is
+// used by main to wire the recordings directory.
+func NewWithAudio(config Config, insert *insertion.Service, audioSink AudioSink, sinks ...history.Sink) *Controller {
+	c := &Controller{config: config, insert: insert}
+	if len(sinks) > 0 {
+		c.history = sinks[0]
+	}
+	c.audio = audioSink
+	return c
+}
+
+// SetLearning binds the dictionary-learning manager. It is optional; without
+// it Process never captures snapshots or tracks edits.
+func (c *Controller) SetLearning(l Learning) { c.learning = l }
+
+func (c *Controller) NewID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		c.seq++
+		return fmt.Sprintf("sayrel-%d", c.seq)
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func (c *Controller) SnapshotConfig() any { return c.config.Clone() }
+
+func (c *Controller) DefaultMode() recording.Mode {
+	if c.config.DictationMode == "" {
+		return recording.ModeVoiceTranscript
+	}
+	return c.config.DictationMode
+}
+
+// StartIssue mirrors recordingSetupIssue for the wired modes.
+func (c *Controller) StartIssue(mode recording.Mode) *recording.Issue {
+	services := []providers.Service{providers.ServiceTranscription}
+	if mode == recording.ModeTranslation || mode == recording.ModeAskAnything {
+		services = append(services, providers.ServiceRefinement)
+	}
+	for _, service := range services {
+		message := "Choose a default transcription model in Providers before recording."
+		if service == providers.ServiceRefinement {
+			message = "Choose a default writing model in Providers before using this mode."
+		}
+		issueService := recording.IssueServiceTranscription
+		if service == providers.ServiceRefinement {
+			issueService = recording.IssueServiceRefinement
+		}
+		profile, _, ok, err := providers.SelectedProvider(c.config.Providers, service)
+		if err == nil && ok && providers.ProviderConfigurationIssue(profile) == "" {
+			continue
+		}
+		return &recording.Issue{Kind: recording.IssueProvider, Service: issueService, Message: message}
+	}
+	return nil
+}
+
+func recognitionLanguage(c Config) *string {
+	if c.AutoDetectLanguage {
+		return nil
+	}
+	if c.TranscriptionLanguage != "" {
+		return &c.TranscriptionLanguage
+	}
+	if len(c.PreferredLanguages) > 0 {
+		return &c.PreferredLanguages[0]
+	}
+	en := "en"
+	return &en
+}
+
+// liveAdapter adapts a providers live session to the recording.LiveSession
+// interface, translating the result channel.
+type liveAdapter struct {
+	live *providers.LiveSession
+}
+
+func (a *liveAdapter) PushPCM(chunk []float32) { a.live.PushPCM(chunk) }
+func (a *liveAdapter) Finish()                 { a.live.Finish() }
+func (a *liveAdapter) Abort()                  { a.live.Abort() }
+func (a *liveAdapter) Partials() <-chan string { return a.live.Partials() }
+
+func (a *liveAdapter) Result() <-chan recording.LiveOutcome {
+	ch := make(chan recording.LiveOutcome, 1)
+	go func() {
+		out := <-a.live.Result()
+		lo := recording.LiveOutcome{Err: out.Err}
+		if out.Err == nil {
+			lo.Transcript = out.Result.Text
+			lo.DetectedLanguage = out.Result.DetectedLanguage
+			lo.Provider = out.Result.Provider
+		}
+		ch <- lo
+	}()
+	return ch
+}
+
+// BeginLive mirrors beginAsr: start a live transcription session when the
+// selected provider supports it, otherwise return nil.
+func (c *Controller) BeginLive(session *recording.Session) recording.LiveSession {
+	config := c.config
+	if snap, ok := session.Config.(Config); ok {
+		config = snap
+	}
+	profile, model, ok, err := providers.SelectedProvider(config.Providers, providers.ServiceTranscription)
+	if err != nil || !ok {
+		return nil
+	}
+	if !providers.SupportsLiveTranscription(profile, model) {
+		return nil
+	}
+	req := providers.TranscriptionRequest{
+		SampleRate:     sampleRate,
+		Language:       recognitionLanguage(config),
+		Languages:      config.PreferredLanguages,
+		Dictionary:     session.Dictionary,
+		Mode:           string(session.Mode),
+		ProviderPolish: session.Mode == recording.ModeVoiceTranscript && config.PolishLevel != "raw",
+	}
+	live, err := providers.StartLiveTranscription(context.Background(), profile, model, req, sampleRate, nil, nil)
+	if err != nil {
+		return nil
+	}
+	return &liveAdapter{live: live}
+}
+
+// Process mirrors the transcribe → refine → insert tail of the original
+// process() for voice_transcript and voice_command. Empty transcripts yield a
+// nil result with no error, matching the original's null return.
+func (c *Controller) Process(ctx context.Context, session *recording.Session, input recording.Input) (*recording.Result, error) {
+	config := c.config
+	if snap, ok := input.Config.(Config); ok {
+		config = snap
+	}
+
+	if input.Mode == recording.ModeTranslation || input.Mode == recording.ModeAskAnything || input.Mode == recording.ModeDesktopCommand {
+		return nil, fmt.Errorf("mode %s is not available in this build", input.Mode)
+	}
+
+	historyEnabled := config.HistoryEnabled && c.history != nil
+	if historyEnabled {
+		mode := string(input.Mode)
+		duration := float64(input.DurationMs)
+		_ = c.history.Upsert(ctx, history.UpsertInput{
+			ID:       session.ID,
+			Status:   history.Str(history.StatusProcessing),
+			Mode:     &mode,
+			Duration: &duration,
+		})
+	}
+
+	// Save the recording before transcription, mirroring the original's
+	// transcribe(): encode when there is audio and (history + saveAudio) is
+	// enabled, then persist through the audio sink and record its path.
+	if historyEnabled && config.SaveAudio && len(input.PCM) > 0 && c.audio != nil {
+		ogg, err := audio.EncodeOpus(input.PCM, sampleRate, 1, 32000)
+		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		file, err := c.audio.WriteAudio(session.ID, ogg)
+		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		_ = c.history.Upsert(ctx, history.UpsertInput{ID: session.ID, AudioLocalPath: &file})
+	}
+
+	txProfile, txModel, ok, err := providers.SelectedProvider(config.Providers, providers.ServiceTranscription)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errors.New("Configure and select a default transcription model in Providers first")
+	}
+
+	txReq := providers.TranscriptionRequest{
+		PCM:            input.PCM,
+		SampleRate:     sampleRate,
+		DurationMs:     input.DurationMs,
+		Language:       recognitionLanguage(config),
+		Languages:      config.PreferredLanguages,
+		Dictionary:     session.Dictionary,
+		Mode:           string(input.Mode),
+		ProviderPolish: input.Mode == recording.ModeVoiceTranscript && config.PolishLevel != "raw",
+	}
+	transcript := providers.TranscriptionResult{}
+	liveOK := false
+	if session.Live != nil {
+		select {
+		case out := <-session.Live.Result():
+			if out.Err == nil {
+				transcript = providers.TranscriptionResult{Text: out.Transcript, DetectedLanguage: out.DetectedLanguage, Provider: out.Provider}
+				liveOK = true
+			}
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if !liveOK {
+		var err error
+		transcript, err = providers.TranscribeProfile(ctx, txProfile, txModel, txReq, true)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	asrPath := "batch"
+	if liveOK {
+		asrPath = "live"
+	} else if session.Live != nil {
+		asrPath = "batch-fallback"
+	}
+	asrKind := "final"
+	if transcript.Text == "" {
+		asrKind = "empty"
+	}
+	asr := &history.Asr{
+		Kind:             asrKind,
+		AsrText:          transcript.Text,
+		DetectedLanguage: transcript.DetectedLanguage,
+		ProviderID:       txProfile.ID,
+		Model:            txModel,
+		Path:             asrPath,
+		ProviderPolish:   transcript.ProviderPolish,
+	}
+
+	if historyEnabled {
+		interim := transcript.Text
+		_ = c.history.Upsert(ctx, history.UpsertInput{
+			ID:          session.ID,
+			RefinedText: &interim,
+			ModeMeta:    marshalMeta(history.Meta{Transcript: transcript.Text, DetectedLanguage: transcript.DetectedLanguage, Asr: asr}),
+		})
+	}
+
+	if transcript.Text == "" {
+		if historyEnabled {
+			empty := ""
+			_ = c.history.Upsert(ctx, history.UpsertInput{
+				ID:          session.ID,
+				Status:      history.Str(history.StatusCompleted),
+				RefinedText: &empty,
+				DebugInfo:   &empty,
+				ModeMeta:    marshalMeta(history.Meta{Transcript: "", DetectedLanguage: transcript.DetectedLanguage, Asr: asr}),
+			})
+		}
+		return nil, nil
+	}
+
+	refined := transcript.Text
+	refinement := &history.Refinement{Kind: "skipped"}
+	rfProfile, rfModel, rfOK, rfErr := providers.SelectedProvider(config.Providers, providers.ServiceRefinement)
+	if rfErr != nil {
+		return nil, rfErr
+	}
+	if rfOK {
+		refinement = &history.Refinement{Kind: "completed", ProviderID: rfProfile.ID, Model: rfModel}
+		autoPunctuation := config.AutoPunctuation
+		appContext := appcontext.Capture(appcontext.Config{
+			SendFocusedAppContext: config.SendFocusedAppContext,
+			SendScreenContext:     config.SendScreenContext,
+		})
+		refineReq := providers.RefineRequest{
+			Transcript:      transcript.Text,
+			Mode:            string(input.Mode),
+			Language:        transcript.DetectedLanguage,
+			Languages:       config.PreferredLanguages,
+			Dictionary:      session.Dictionary,
+			Context:         appContext,
+			Instructions:    config.CustomInstructions,
+			PolishLevel:     config.PolishLevel,
+			WritingStyle:    config.WritingStyle,
+			AutoPunctuation: &autoPunctuation,
+		}
+		if text, refineErr := providers.Refine(ctx, rfProfile, rfModel, refineReq); refineErr == nil {
+			refined = text
+			refinement.Changed = refined != transcript.Text
+		} else if ctx.Err() != nil {
+			return nil, refineErr
+		} else {
+			refinement.Kind = "fallback"
+		}
+	}
+
+	var insertionOutcome *insertion.Outcome
+	delivery := insertion.DeliveryCard
+	addTrailingSpace := config.AddTrailingSpace
+	if input.Mode != recording.ModeAskAnything {
+		learningEnabled := config.DictionaryLearning && c.learning != nil &&
+			input.Mode == recording.ModeVoiceTranscript && asr.Kind == "final"
+		var learningBefore *insertion.InputSnapshot
+		if learningEnabled {
+			learningBefore = c.learning.CaptureSnapshot()
+		}
+		outcome := c.insert.InsertText(refined, insertion.InsertOptions{AddTrailingSpace: &addTrailingSpace})
+		insertionOutcome = &outcome
+		delivery = insertion.DeliveryFor(outcome)
+		if outcome.OK && learningBefore != nil && ctx.Err() == nil {
+			var historyID *string
+			if config.HistoryEnabled && c.history != nil {
+				id := session.ID
+				historyID = &id
+			}
+			c.learning.TrackInsertedDictation(learning.TrackInput{
+				RequestID: session.AsrRequestID,
+				HistoryID: historyID,
+				Before:    *learningBefore,
+				Inserted:  refined,
+			})
+		}
+	}
+
+	if historyEnabled {
+		finalMeta := history.Meta{
+			Transcript:       transcript.Text,
+			DetectedLanguage: transcript.DetectedLanguage,
+			Asr:              asr,
+			Refinement:       refinement,
+			DeliveryTiming:   &history.DeliveryTiming{CompletedAt: time.Now().UnixMilli()},
+			AIResult:         &history.AIResult{Text: refined, Delivery: string(delivery)},
+		}
+		if insertionOutcome != nil {
+			finalMeta.Insertion = &history.Insertion{
+				Verification: string(insertionOutcome.Verification),
+				Method:       string(insertionOutcome.Method),
+				OK:           insertionOutcome.OK,
+				Error:        insertionOutcome.Error,
+			}
+		}
+		_ = c.history.Upsert(ctx, history.UpsertInput{
+			ID:          session.ID,
+			Status:      history.Str(history.StatusCompleted),
+			RefinedText: &refined,
+			ModeMeta:    marshalMeta(finalMeta),
+		})
+	}
+
+	return &recording.Result{
+		ID:         session.ID,
+		Transcript: transcript.Text,
+		Refined:    refined,
+		Mode:       input.Mode,
+		DurationMs: input.DurationMs,
+	}, nil
+}
+
+func marshalMeta(meta history.Meta) []byte {
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return nil
+	}
+	return raw
+}

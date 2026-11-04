@@ -1,0 +1,361 @@
+// Package settings ports SayRel's persisted settings model to Go.
+//
+// The field set, defaults and merge behavior mirror
+// src/shared/settings.ts (and its src/shared/settingsControls.ts helpers).
+// Unlike the Electron original, this package only owns the data model and
+// normalization; persistence and keychain-backed provider credentials live
+// in the store layer added later in M4.
+package settings
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/yohoia/mygo-sayrel/internal/providers"
+	"github.com/yohoia/mygo-sayrel/internal/recording"
+)
+
+// ColorMode mirrors Settings['appearancePreference'].
+type ColorMode string
+
+const (
+	ColorModeLight  ColorMode = "light"
+	ColorModeDark   ColorMode = "dark"
+	ColorModeSystem ColorMode = "system"
+)
+
+// ShortcutStyle mirrors ShortcutStyle.
+type ShortcutStyle string
+
+const (
+	ShortcutStyleHold   ShortcutStyle = "hold"
+	ShortcutStyleToggle ShortcutStyle = "toggle"
+)
+
+// ShortcutBinding mirrors ShortcutBinding. Accelerator is the Electron
+// accelerator string (for example "Fn", "RightShift", "Alt+Space").
+type ShortcutBinding struct {
+	Accelerator string        `json:"accelerator"`
+	Style       ShortcutStyle `json:"style"`
+	Enabled     bool          `json:"enabled"`
+}
+
+// ProviderSettings mirrors the legacy flat Settings['provider'] block. API
+// keys are never persisted here; they come from the keychain and are omitted
+// when the runtime settings are written to disk.
+type ProviderSettings struct {
+	Transcription   string `json:"transcription"`
+	Refinement      string `json:"refinement"`
+	BaseURL         string `json:"baseUrl"`
+	APIKey          string `json:"apiKey"`
+	Model           string `json:"model"`
+	RefinementModel string `json:"refinementModel"`
+}
+
+// Settings mirrors the shared Settings interface. Optional strings use ""
+// for null, matching the internal convention already used by flow.Config.
+type Settings struct {
+	LaunchAtLogin bool   `json:"launchAtLogin"`
+	ShowInDock    bool   `json:"showInDock"`
+	Language      string `json:"language"`
+	AutoUpdate    bool   `json:"autoUpdate"`
+
+	AppearancePreference ColorMode `json:"appearancePreference"`
+
+	DictationMode              recording.Mode               `json:"dictationMode"`
+	PushToTalk                 bool                         `json:"pushToTalk"`
+	Shortcut                   ShortcutBinding              `json:"shortcut"`
+	CommandShortcut            ShortcutBinding              `json:"commandShortcut"`
+	DesktopCommandShortcut     ShortcutBinding              `json:"desktopCommandShortcut"`
+	AskAnythingShortcut        ShortcutBinding              `json:"askAnythingShortcut"`
+	TranslationShortcut        ShortcutBinding              `json:"translationShortcut"`
+	AdditionalShortcuts        map[string][]ShortcutBinding `json:"additionalShortcuts"`
+	TranslationTargetLanguages []string                     `json:"translationTargetLanguages"`
+	TranslationTargetLanguage  string                       `json:"translationTargetLanguage"`
+	MuteWhileDictating         bool                         `json:"muteWhileDictating"`
+	ShowLiveTranscript         bool                         `json:"showLiveTranscript"`
+	MicDevice                  string                       `json:"micDevice"`
+	AutoPunctuation            bool                         `json:"autoPunctuation"`
+	AddTrailingSpace           bool                         `json:"addTrailingSpace"`
+	PlaySoundOnRecord          bool                         `json:"playSoundOnRecord"`
+	SoundVolume                float64                      `json:"soundVolume"`
+
+	TranscriptionLanguage string   `json:"transcriptionLanguage"`
+	AutoDetectLanguage    bool     `json:"autoDetectLanguage"`
+	PreferredLanguages    []string `json:"preferredLanguages"`
+
+	WritingStyle           string `json:"writingStyle"`
+	PolishLevel            string `json:"polishLevel"`
+	DictionaryLearning     bool   `json:"dictionaryLearning"`
+	DesktopCommandsEnabled bool   `json:"desktopCommandsEnabled"`
+	CustomInstructions     string `json:"customInstructions"`
+
+	HistoryEnabled        bool `json:"historyEnabled"`
+	SaveAudio             bool `json:"saveAudio"`
+	AudioRetentionDays    int  `json:"audioRetentionDays"`
+	HistoryRetentionDays  int  `json:"historyRetentionDays"`
+	SendScreenContext     bool `json:"sendScreenContext"`
+	SendFocusedAppContext bool `json:"sendFocusedAppContext"`
+	TelemetryEnabled      bool `json:"telemetryEnabled"`
+
+	Provider                       ProviderSettings           `json:"provider"`
+	ServiceProviders               providers.ServiceProviders `json:"serviceProviders"`
+	ProviderCredentialsUnavailable []string                   `json:"providerCredentialsUnavailable"`
+
+	OnboardingCompleted bool `json:"onboardingCompleted"`
+	OnboardingStep      *int `json:"onboardingStep"`
+	DefaultModeSelected bool `json:"defaultModeSelected"`
+}
+
+// Defaults mirrors DEFAULT_SETTINGS from src/shared/settings.ts.
+func Defaults() Settings {
+	return Settings{
+		LaunchAtLogin: false,
+		ShowInDock:    true,
+		Language:      "en",
+		AutoUpdate:    true,
+
+		AppearancePreference: ColorModeSystem,
+
+		DictationMode:              recording.ModeVoiceTranscript,
+		PushToTalk:                 true,
+		Shortcut:                   ShortcutBinding{Accelerator: "Fn", Style: ShortcutStyleToggle, Enabled: true},
+		CommandShortcut:            ShortcutBinding{Style: ShortcutStyleToggle},
+		DesktopCommandShortcut:     ShortcutBinding{Style: ShortcutStyleToggle},
+		AskAnythingShortcut:        ShortcutBinding{Accelerator: "Fn+Space", Style: ShortcutStyleToggle, Enabled: true},
+		TranslationShortcut:        ShortcutBinding{Accelerator: "Fn+Shift", Style: ShortcutStyleToggle, Enabled: true},
+		AdditionalShortcuts:        map[string][]ShortcutBinding{},
+		TranslationTargetLanguages: []string{"en"},
+		TranslationTargetLanguage:  "en",
+		MuteWhileDictating:         true,
+		ShowLiveTranscript:         true,
+		AutoPunctuation:            true,
+		AddTrailingSpace:           true,
+		PlaySoundOnRecord:          true,
+		SoundVolume:                0.6,
+
+		AutoDetectLanguage: true,
+		PreferredLanguages: []string{},
+
+		WritingStyle:           "neutral",
+		PolishLevel:            "light",
+		DictionaryLearning:     false,
+		DesktopCommandsEnabled: false,
+		CustomInstructions:     "",
+
+		HistoryEnabled:        true,
+		SaveAudio:             true,
+		AudioRetentionDays:    30,
+		HistoryRetentionDays:  0,
+		SendScreenContext:     false,
+		SendFocusedAppContext: true,
+		TelemetryEnabled:      false,
+
+		Provider: ProviderSettings{
+			Transcription:   "openai-compatible",
+			Refinement:      "openai-compatible",
+			BaseURL:         "https://api.openai.com/v1",
+			Model:           "whisper-1",
+			RefinementModel: "gpt-4o-mini",
+		},
+		ServiceProviders:               providers.ServiceProviders{Profiles: []providers.Profile{}},
+		ProviderCredentialsUnavailable: []string{},
+
+		OnboardingCompleted: false,
+		OnboardingStep:      nil,
+		DefaultModeSelected: false,
+	}
+}
+
+// MergeSettings overlays a persisted settings object over the defaults,
+// mirroring mergeSettings. persisted is always a complete object in this
+// version (the store writes the full sanitized settings), so nested values
+// are normalized rather than merged field-by-field. A nil persisted value
+// returns the defaults unchanged.
+func MergeSettings(persisted *Settings) Settings {
+	out := Defaults()
+	if persisted == nil {
+		return out
+	}
+	out = *persisted
+
+	out.Provider = normalizeProvider(out.Provider)
+	out.Shortcut = normalizeBinding(out.Shortcut)
+	out.CommandShortcut = normalizeBinding(out.CommandShortcut)
+	out.DesktopCommandShortcut = normalizeBinding(out.DesktopCommandShortcut)
+	out.AskAnythingShortcut = normalizeBinding(out.AskAnythingShortcut)
+	out.TranslationShortcut = normalizeBinding(out.TranslationShortcut)
+	out.AdditionalShortcuts = normalizeAdditionalShortcuts(out.AdditionalShortcuts)
+
+	targets := out.TranslationTargetLanguages
+	if targets == nil {
+		targets = []string{out.TranslationTargetLanguage}
+	}
+	out.TranslationTargetLanguages, out.TranslationTargetLanguage =
+		NormalizeTranslationTargets(targets, out.TranslationTargetLanguage)
+
+	out.PolishLevel = enumOr(out.PolishLevel, "light", "raw", "light", "strong")
+	out.WritingStyle = enumOr(out.WritingStyle, "neutral", "neutral", "formal", "casual", "concise")
+
+	if out.PreferredLanguages == nil {
+		out.PreferredLanguages = []string{}
+	}
+	if out.ServiceProviders.Profiles == nil {
+		out.ServiceProviders.Profiles = []providers.Profile{}
+	}
+	if out.ProviderCredentialsUnavailable == nil {
+		out.ProviderCredentialsUnavailable = []string{}
+	}
+
+	return out
+}
+
+// Clone returns a deep copy so callers can mutate the result without
+// affecting the store cache. It mirrors the deep-copy discipline already
+// used by flow.Config.Clone.
+func (s Settings) Clone() Settings {
+	out := s
+	out.PreferredLanguages = append([]string(nil), s.PreferredLanguages...)
+	out.TranslationTargetLanguages = append([]string(nil), s.TranslationTargetLanguages...)
+	out.ProviderCredentialsUnavailable = append([]string(nil), s.ProviderCredentialsUnavailable...)
+	out.AdditionalShortcuts = cloneAdditionalShortcuts(s.AdditionalShortcuts)
+	out.ServiceProviders = cloneServiceProviders(s.ServiceProviders)
+	if s.OnboardingStep != nil {
+		step := *s.OnboardingStep
+		out.OnboardingStep = &step
+	}
+	return out
+}
+
+func cloneAdditionalShortcuts(m map[string][]ShortcutBinding) map[string][]ShortcutBinding {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string][]ShortcutBinding, len(m))
+	for key, bindings := range m {
+		out[key] = append([]ShortcutBinding(nil), bindings...)
+	}
+	return out
+}
+
+func cloneServiceProviders(in providers.ServiceProviders) providers.ServiceProviders {
+	out := providers.ServiceProviders{
+		Profiles:      append([]providers.Profile(nil), in.Profiles...),
+		Transcription: cloneSelection(in.Transcription),
+		Refinement:    cloneSelection(in.Refinement),
+	}
+	for i := range out.Profiles {
+		out.Profiles[i].Models = append([]string(nil), out.Profiles[i].Models...)
+	}
+	return out
+}
+
+func cloneSelection(s *providers.Selection) *providers.Selection {
+	if s == nil {
+		return nil
+	}
+	copy := *s
+	return &copy
+}
+
+var fnKeyRe = regexp.MustCompile(`^(?i:KeyCode(?:179|63)|Globe)$`)
+
+// NormalizeShortcut mirrors normalizeShortcut: collapse the native Fn key
+// identifiers to "Fn" and de-duplicate keys while preserving order.
+func NormalizeShortcut(accelerator string) string {
+	if accelerator == "" {
+		return ""
+	}
+	seen := make(map[string]bool, 4)
+	out := make([]string, 0, 4)
+	for _, key := range strings.Split(accelerator, "+") {
+		if fnKeyRe.MatchString(key) {
+			key = "Fn"
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, key)
+	}
+	return strings.Join(out, "+")
+}
+
+// NormalizeTranslationTargets mirrors normalizeTranslationTargets: keep at
+// most three unique non-empty targets, fall back to current (or "en"), and
+// keep current only when it is still in the resulting list.
+func NormalizeTranslationTargets(targets []string, current string) ([]string, string) {
+	seen := make(map[string]bool, 4)
+	unique := make([]string, 0, 3)
+	for _, value := range targets {
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		unique = append(unique, value)
+		if len(unique) == 3 {
+			break
+		}
+	}
+	if len(unique) == 0 {
+		if current == "" {
+			current = "en"
+		}
+		unique = append(unique, current)
+	}
+	language := current
+	if !contains(unique, current) {
+		language = unique[0]
+	}
+	return unique, language
+}
+
+func normalizeProvider(p ProviderSettings) ProviderSettings {
+	p.APIKey = ""
+	p.Transcription = migrateCloudName(p.Transcription)
+	p.Refinement = migrateCloudName(p.Refinement)
+	return p
+}
+
+func migrateCloudName(name string) string {
+	if name == "offkey-cloud" {
+		return "sayrel-cloud"
+	}
+	return name
+}
+
+func normalizeBinding(b ShortcutBinding) ShortcutBinding {
+	b.Accelerator = NormalizeShortcut(b.Accelerator)
+	return b
+}
+
+func normalizeAdditionalShortcuts(m map[string][]ShortcutBinding) map[string][]ShortcutBinding {
+	if m == nil {
+		return map[string][]ShortcutBinding{}
+	}
+	for key, bindings := range m {
+		for i := range bindings {
+			bindings[i] = normalizeBinding(bindings[i])
+		}
+		m[key] = bindings
+	}
+	return m
+}
+
+func enumOr(value, fallback string, allowed ...string) string {
+	for _, candidate := range allowed {
+		if value == candidate {
+			return value
+		}
+	}
+	return fallback
+}
+
+func contains(list []string, item string) bool {
+	for _, v := range list {
+		if v == item {
+			return true
+		}
+	}
+	return false
+}

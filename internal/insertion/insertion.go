@@ -1,0 +1,321 @@
+// Package insertion ports SayRel's src/main/services/insertion.ts and the
+// InsertionOutcome helpers from src/shared/insertion.ts. Native input and
+// clipboard access are injected through Backend so the delivery/verification
+// state machine can be tested without loading the Swift helpers.
+package insertion
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/yohoia/mygo-sayrel/internal/providers"
+	"github.com/yohoia/mygo-sayrel/internal/textutil"
+)
+
+// Verification mirrors the verification discriminator of InsertionOutcome.
+type Verification string
+
+const (
+	VerificationVerified     Verification = "verified"
+	VerificationNotNeeded    Verification = "not-needed"
+	VerificationUnknown      Verification = "unknown"
+	VerificationBlocked      Verification = "blocked"
+	VerificationNotAttempted Verification = "not-attempted"
+)
+
+// Method mirrors the method discriminator of InsertionOutcome.
+type Method string
+
+const (
+	MethodNative    Method = "native"
+	MethodClipboard Method = "clipboard"
+)
+
+// Outcome mirrors InsertionOutcome.
+type Outcome struct {
+	Verification Verification
+	Method       Method
+	OK           bool
+	Error        string
+}
+
+// Delivery mirrors the Delivery union used by VoiceFlowResult.
+type Delivery string
+
+const (
+	DeliveryInsert     Delivery = "insert"
+	DeliveryClipboard  Delivery = "clipboard"
+	DeliveryUnverified Delivery = "unverified"
+	DeliveryCard       Delivery = "card"
+)
+
+// Backend injects the native input and clipboard operations insertion uses.
+type Backend interface {
+	InputAvailable() bool
+	InsertText(text string) int32
+	InsertRichText(html, text string) int32
+	DeleteBackward(count int32) int32
+	SelectedText(timeoutMs int32) (string, error)
+	CurrentInputState(timeoutMs int32) (string, error)
+	ClipboardWriteText(text string) error
+}
+
+// Service holds the injected native backend.
+type Service struct{ Backend Backend }
+
+// New returns an insertion service for the given backend.
+func New(backend Backend) *Service { return &Service{Backend: backend} }
+
+// InputSnapshot mirrors inputSnapshotSchema from src/shared/editLearning.ts.
+type InputSnapshot struct {
+	TargetID        string
+	HasFocus        bool
+	SecureInput     bool
+	Value           string
+	CaretLocation   int
+	SelectionLength int
+	HasMarkedText   bool
+}
+
+type rawInputState struct {
+	TargetID        *string `json:"targetId"`
+	HasFocus        *bool   `json:"hasFocus"`
+	SecureInput     *bool   `json:"secureInput"`
+	Value           *string `json:"value"`
+	CaretLocation   *int    `json:"caretLocation"`
+	SelectionLength *int    `json:"selectionLength"`
+	HasMarkedText   *bool   `json:"hasMarkedText"`
+}
+
+// readRaw mirrors readInputState: the parsed JSON snapshot, or a zero value
+// with ok=false when the input is unavailable or the snapshot is unreadable.
+func (s *Service) readRaw(timeoutMs int32) (rawInputState, bool) {
+	if !s.Backend.InputAvailable() {
+		return rawInputState{}, false
+	}
+	raw, err := s.Backend.CurrentInputState(timeoutMs)
+	if err != nil || raw == "" {
+		return rawInputState{}, false
+	}
+	var state rawInputState
+	if err := json.Unmarshal([]byte(raw), &state); err != nil {
+		return rawInputState{}, false
+	}
+	return state, true
+}
+
+// parseSnapshot mirrors inputSnapshotSchema.safeParse: the literal field
+// requirements plus the caret/selection bounds check.
+func parseSnapshot(raw rawInputState) (*InputSnapshot, bool) {
+	if raw.TargetID == nil || raw.HasFocus == nil || raw.SecureInput == nil || raw.Value == nil ||
+		raw.CaretLocation == nil || raw.SelectionLength == nil || raw.HasMarkedText == nil {
+		return nil, false
+	}
+	if !*raw.HasFocus || *raw.SecureInput || *raw.HasMarkedText {
+		return nil, false
+	}
+	if len(*raw.Value) > 12000 {
+		return nil, false
+	}
+	if *raw.CaretLocation < 0 || *raw.SelectionLength < 0 {
+		return nil, false
+	}
+	if *raw.CaretLocation+*raw.SelectionLength > len(*raw.Value) {
+		return nil, false
+	}
+	return &InputSnapshot{
+		TargetID:        *raw.TargetID,
+		HasFocus:        *raw.HasFocus,
+		SecureInput:     *raw.SecureInput,
+		Value:           *raw.Value,
+		CaretLocation:   *raw.CaretLocation,
+		SelectionLength: *raw.SelectionLength,
+		HasMarkedText:   *raw.HasMarkedText,
+	}, true
+}
+
+func boolTrue(p *bool) bool { return p != nil && *p }
+
+// InsertOptions mirrors the options argument of insertText.
+type InsertOptions struct {
+	// AddTrailingSpace defaults to true when nil, mirroring opts.addTrailingSpace ?? true.
+	AddTrailingSpace *bool
+	IsCancelled      func() bool
+}
+
+// InsertText mirrors insertText: append a trailing space when requested and
+// deliver the payload through the native path with clipboard fallback.
+func (s *Service) InsertText(text string, opts InsertOptions) Outcome {
+	addTrailingSpace := true
+	if opts.AddTrailingSpace != nil {
+		addTrailingSpace = *opts.AddTrailingSpace
+	}
+	payload := providers.EnsureTrailingSpace(text, addTrailingSpace)
+	isCancelled := opts.IsCancelled
+	if isCancelled == nil {
+		isCancelled = func() bool { return false }
+	}
+	dispatch := func() int32 { return s.Backend.InsertText(payload) }
+	return s.deliverText(payload, dispatch, isCancelled)
+}
+
+// InsertRichText mirrors insertRichText.
+func (s *Service) InsertRichText(html, text string) Outcome {
+	dispatch := func() int32 { return s.Backend.InsertRichText(html, text) }
+	return s.deliverText(text, dispatch, func() bool { return false })
+}
+
+// DeleteBackward mirrors deleteBackward.
+func (s *Service) DeleteBackward(count int32) {
+	if s.Backend.InputAvailable() {
+		s.Backend.DeleteBackward(count)
+	}
+}
+
+// ReadSelectedText mirrors readSelectedText: the selection or nil when
+// unavailable or empty.
+func (s *Service) ReadSelectedText(timeoutMs int32) *string {
+	if !s.Backend.InputAvailable() {
+		return nil
+	}
+	text, err := s.Backend.SelectedText(timeoutMs)
+	if err != nil || text == "" {
+		return nil
+	}
+	return &text
+}
+
+// ReadInputState mirrors readInputState plus the inputSnapshotSchema parse,
+// returning the validated snapshot or nil.
+func (s *Service) ReadInputState(timeoutMs int32) *InputSnapshot {
+	raw, ok := s.readRaw(timeoutMs)
+	if !ok {
+		return nil
+	}
+	snap, ok := parseSnapshot(raw)
+	if !ok {
+		return nil
+	}
+	return snap
+}
+
+func (s *Service) deliverText(payload string, dispatch func() int32, isCancelled func() bool) Outcome {
+	if isCancelled() {
+		return Outcome{Verification: VerificationNotAttempted, Method: MethodNative, Error: "cancelled"}
+	}
+	if payload == "" {
+		return Outcome{Verification: VerificationNotNeeded, Method: MethodNative, OK: true}
+	}
+	raw, rawOK := s.readRaw(80)
+	if rawOK && (boolTrue(raw.SecureInput) || boolTrue(raw.HasMarkedText)) {
+		if boolTrue(raw.SecureInput) {
+			return Outcome{Verification: VerificationBlocked, Method: MethodNative, Error: "secure-input"}
+		}
+		return Outcome{Verification: VerificationBlocked, Method: MethodNative, Error: "ime-composition"}
+	}
+	var before *InputSnapshot
+	if rawOK {
+		before, _ = parseSnapshot(raw)
+	}
+	if isCancelled() {
+		return Outcome{Verification: VerificationNotAttempted, Method: MethodNative, Error: "cancelled"}
+	}
+	if s.Backend.InputAvailable() && dispatch != nil {
+		var code int32
+		func() {
+			defer func() { _ = recover() }()
+			code = dispatch()
+		}()
+		if code == -3 || code == -4 {
+			err := "ime-composition"
+			if code == -3 {
+				err = "secure-input"
+			}
+			return Outcome{Verification: VerificationBlocked, Method: MethodNative, Error: err}
+		}
+		if code != -2 {
+			if isCancelled() {
+				return Outcome{Verification: VerificationUnknown, Method: MethodNative, Error: "cancelled"}
+			}
+			if before == nil {
+				return Outcome{Verification: VerificationUnknown, Method: MethodNative, Error: "unreadable-input"}
+			}
+			expected := textutil.UTF16Substring(before.Value, 0, before.CaretLocation) + payload +
+				textutil.UTF16Substring(before.Value, before.CaretLocation+before.SelectionLength, textutil.UTF16Len(before.Value))
+			deadline := time.Now().Add(400 * time.Millisecond)
+			for {
+				if isCancelled() {
+					return Outcome{Verification: VerificationUnknown, Method: MethodNative, Error: "cancelled"}
+				}
+				afterRaw, afterOK := s.readRaw(80)
+				var after *InputSnapshot
+				if afterOK {
+					after, _ = parseSnapshot(afterRaw)
+				}
+				if after == nil {
+					return Outcome{Verification: VerificationUnknown, Method: MethodNative, Error: "unreadable-input"}
+				}
+				if after.TargetID != before.TargetID {
+					return Outcome{Verification: VerificationUnknown, Method: MethodNative, Error: "target-changed"}
+				}
+				if after.Value == expected {
+					return Outcome{Verification: VerificationVerified, Method: MethodNative, OK: true}
+				}
+				time.Sleep(40 * time.Millisecond)
+				if time.Now().After(deadline) {
+					break
+				}
+			}
+			if isCancelled() {
+				return Outcome{Verification: VerificationUnknown, Method: MethodNative, Error: "cancelled"}
+			}
+			return Outcome{Verification: VerificationUnknown, Method: MethodNative, Error: "text-mismatch"}
+		}
+	}
+	if isCancelled() {
+		return Outcome{Verification: VerificationNotAttempted, Method: MethodNative, Error: "cancelled"}
+	}
+	if err := s.Backend.ClipboardWriteText(payload); err != nil {
+		return Outcome{Verification: VerificationNotAttempted, Method: MethodNative, Error: "clipboard-unavailable"}
+	}
+	return Outcome{Verification: VerificationNotAttempted, Method: MethodClipboard, Error: "native-insert-unavailable"}
+}
+
+// DeliveryFor mirrors insertionDelivery.
+func DeliveryFor(outcome Outcome) Delivery {
+	if outcome.OK {
+		return DeliveryInsert
+	}
+	if outcome.Method == MethodClipboard {
+		return DeliveryClipboard
+	}
+	if outcome.Verification == VerificationUnknown && outcome.Error != "native-dispatch-error" && outcome.Error != "cancelled" {
+		return DeliveryUnverified
+	}
+	return DeliveryCard
+}
+
+// StatusText mirrors insertionStatusText.
+func StatusText(outcome *Outcome) *string {
+	if outcome == nil {
+		return nil
+	}
+	if outcome.Verification == VerificationUnknown {
+		s := "Insertion could not be verified. Check the target before copying to avoid duplicate text."
+		return &s
+	}
+	if outcome.Verification == VerificationBlocked {
+		s := "Automatic insertion was blocked by secure input or active text composition. Copy the result when ready."
+		return &s
+	}
+	if outcome.Verification == VerificationNotAttempted && outcome.Error != "cancelled" {
+		var s string
+		if outcome.Method == MethodClipboard {
+			s = "Text is on the clipboard. Paste it manually."
+		} else {
+			s = "Automatic insertion is unavailable. Copy the result when ready."
+		}
+		return &s
+	}
+	return nil
+}

@@ -1,0 +1,848 @@
+// Package recording ports SayRel's RecordingMachine to Go.
+//
+// Phases, transitions and session bookkeeping follow the original
+// src/main/services/recordingMachine.ts. Side effects (transcribe, refine,
+// insert, history, context capture) are injected through Handler so the
+// machine stays provider-agnostic and testable. Where the original runs
+// Promise-based, the Go port uses channels and contexts.
+package recording
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+// Phase mirrors the original RecorderPhase.
+type Phase uint8
+
+const (
+	PhaseIdle Phase = iota
+	PhaseLongPressing
+	PhaseStarting
+	PhaseRecording
+	PhaseFinishing
+	PhaseError
+)
+
+func (p Phase) String() string {
+	switch p {
+	case PhaseIdle:
+		return "idle"
+	case PhaseLongPressing:
+		return "long_pressing"
+	case PhaseStarting:
+		return "starting"
+	case PhaseRecording:
+		return "recording"
+	case PhaseFinishing:
+		return "finishing"
+	case PhaseError:
+		return "error"
+	default:
+		return fmt.Sprintf("phase(%d)", p)
+	}
+}
+
+// Mode mirrors the original Mode union. Only the first-version modes are
+// listed; the rest are added as the providers land.
+type Mode string
+
+const (
+	ModeVoiceTranscript Mode = "voice_transcript"
+	ModeVoiceCommand    Mode = "voice_command"
+	ModeAskAnything     Mode = "ask_anything"
+	ModeTranslation     Mode = "translation"
+	ModeDesktopCommand  Mode = "desktop_command"
+)
+
+// IssueKind mirrors RecordingIssue.kind for the phases that matter.
+type IssueKind string
+
+const (
+	IssueMicrophone IssueKind = "microphone"
+	IssueProvider   IssueKind = "provider-setup"
+	IssueProcessing IssueKind = "processing"
+	IssueRefinement IssueKind = "refinement"
+)
+
+// IssueService mirrors the provider-setup `service` discriminator.
+type IssueService string
+
+const (
+	IssueServiceTranscription IssueService = "transcription"
+	IssueServiceRefinement    IssueService = "refinement"
+)
+
+// Issue is the subset of RecordingIssue the machine reports.
+type Issue struct {
+	Kind     IssueKind
+	Service  IssueService
+	Message  string
+	CanRetry bool
+}
+
+// Context mirrors RecorderContext. recorderTimeoutState is derived on demand
+// from the session start time rather than stored.
+type Context struct {
+	SessionID            string
+	IsStartingMicrophone bool
+	HandsFree            bool
+	Mode                 Mode
+	Error                string
+	Issue                *Issue
+	RecorderTimeoutState *TimeoutState
+}
+
+// TimeoutState mirrors the original recorderTimeoutState: remaining time in
+// seconds and the delay until the on-screen countdown should appear.
+type TimeoutState struct {
+	RemainingTime      int
+	TimeUntilCountdown int
+}
+
+// State mirrors RecordingMachineState.
+type State struct {
+	Phase   Phase
+	Context Context
+}
+
+// EventType mirrors the subset of MachineEvent the first version uses. The
+// SHORTCUT_* gesture events are intentionally deferred to the floating bar.
+type EventType uint8
+
+const (
+	EventPress EventType = iota
+	EventRelease
+	EventStart
+	EventStarted
+	EventFinish
+	EventCancel
+	EventLongPress
+	EventRetry
+	EventTimeout
+	EventError
+)
+
+// Event carries an event plus its optional payload.
+type Event struct {
+	Type  EventType
+	Mode  Mode
+	Error string
+}
+
+// LiveOutcome is the final result of a live transcription session.
+type LiveOutcome struct {
+	Transcript       string
+	DetectedLanguage string
+	Provider         string
+	Err              error
+}
+
+// LiveSession is the realtime ASR transport, consumed by the controller.
+// The machine only stores it; the original forwards PCM into it in pushPcm.
+type LiveSession interface {
+	PushPCM(chunk []float32)
+	Finish()
+	Abort()
+	// Partials delivers live partial transcripts as they arrive. It returns
+	// nil when the transport does not stream partials.
+	Partials() <-chan string
+	// Result delivers the final live transcription exactly once.
+	Result() <-chan LiveOutcome
+}
+
+// Session mirrors the original Session fields used by the machine core.
+type Session struct {
+	ID           string
+	StartedAt    time.Time
+	Mode         Mode
+	Frames       [][]float32
+	Config       any
+	Stopped      bool
+	StoppedAt    time.Time
+	AsrRequestID string
+	Dictionary   []string
+	Live         LiveSession
+
+	stopCh   chan struct{}
+	stopOnce sync.Once
+	ctx      context.Context
+	cancel   context.CancelFunc
+	finishCh chan Completion
+}
+
+// InputKind mirrors ProcessingInput.kind.
+type InputKind string
+
+const (
+	InputAudio      InputKind = "audio"
+	InputTranscript InputKind = "transcript"
+)
+
+// Input is what the processor receives once capture has stopped.
+type Input struct {
+	Kind       InputKind
+	PCM        []float32
+	Mode       Mode
+	DurationMs int64
+	Context    any
+	Config     any
+}
+
+// Result is the subset of VoiceFlowResult the machine hands back.
+type Result struct {
+	ID         string
+	Transcript string
+	Refined    string
+	Mode       Mode
+	DurationMs int64
+}
+
+// Completion is the outcome of Finish.
+type Completion struct {
+	Result *Result
+	Err    error
+}
+
+// Handler injects the side effects the machine defers to the controller.
+type Handler interface {
+	// NewID returns a fresh session/asr request id (the original uses UUIDs).
+	NewID() string
+	// SnapshotConfig returns a deep copy of the current settings.
+	SnapshotConfig() any
+	// DefaultMode returns the configured dictation mode.
+	DefaultMode() Mode
+	// StartIssue reports a setup issue for mode, or nil to allow starting.
+	StartIssue(mode Mode) *Issue
+	// BeginLive starts a live ASR session for the session, or returns nil
+	// when the configured transcription provider does not support it. The
+	// machine attaches the session and replays already-buffered frames.
+	BeginLive(session *Session) LiveSession
+	// Process runs transcribe → refine → insert for the finished input and
+	// must honor ctx cancellation.
+	Process(ctx context.Context, session *Session, input Input) (*Result, error)
+}
+
+// Options tunes the machine; zero values fall back to the original defaults.
+type Options struct {
+	Handler     Handler
+	Countdown   time.Duration // max recording length; original 300s
+	StopTimeout time.Duration // mic drain wait; original 15s
+}
+
+// Machine owns the single active recording session.
+type Machine struct {
+	mu            sync.Mutex
+	handler       Handler
+	opts          Options
+	state         State
+	session       *Session
+	disabled      bool
+	retryInput    *Input
+	countdown     *time.Ticker
+	countdownDone chan struct{}
+
+	partialMu        sync.Mutex
+	partialSeq       int
+	partialListeners []partialListener
+
+	stateMu        sync.Mutex
+	stateSeq       int
+	stateListeners []stateListener
+}
+
+// partialListener is one registered partial-transcript subscriber.
+type partialListener struct {
+	id int
+	fn func(sessionID, text string)
+}
+
+// stateListener is one registered state subscriber.
+type stateListener struct {
+	id int
+	fn func(State)
+}
+
+// New returns a Machine in the idle phase.
+func New(handler Handler, opts Options) *Machine {
+	if opts.Countdown == 0 {
+		opts.Countdown = 300 * time.Second
+	}
+	if opts.StopTimeout == 0 {
+		opts.StopTimeout = 15 * time.Second
+	}
+	m := &Machine{handler: handler, opts: opts}
+	m.state = State{Phase: PhaseIdle, Context: Context{Mode: ModeVoiceTranscript}}
+	return m
+}
+
+// State returns the current phase and context.
+func (m *Machine) State() State {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.state
+}
+
+// IsDisabled reports whether recording is disabled.
+func (m *Machine) IsDisabled() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.disabled
+}
+
+// SetDisabled mirrors the original: disabling cancels any active session.
+func (m *Machine) SetDisabled(v bool) {
+	m.mu.Lock()
+	m.disabled = v
+	if v {
+		m.releaseSessionLocked()
+		m.state = idleState(m.state.Context.Mode)
+	}
+	m.mu.Unlock()
+}
+
+// Dispatch routes a MachineEvent like the original dispatch.
+func (m *Machine) Dispatch(e Event) <-chan Completion {
+	switch e.Type {
+	case EventPress:
+		m.start(e.Mode, false)
+		return nil
+	case EventStart:
+		m.start(e.Mode, true)
+		return nil
+	case EventRelease:
+		if m.State().Phase == PhaseLongPressing {
+			m.Cancel()
+			return nil
+		}
+		if p := m.State().Phase; p == PhaseStarting || p == PhaseRecording {
+			return m.Finish()
+		}
+		return nil
+	case EventStarted:
+		m.MarkStreaming()
+		return nil
+	case EventFinish, EventTimeout:
+		return m.Finish()
+	case EventCancel:
+		m.Cancel()
+		return nil
+	case EventLongPress:
+		m.longPress()
+		return nil
+	case EventRetry:
+		return m.retry()
+	case EventError:
+		m.mu.Lock()
+		if m.session != nil {
+			m.failLocked(m.session, errors.New(e.Error))
+		}
+		m.mu.Unlock()
+		return nil
+	default:
+		return nil
+	}
+}
+
+// Start begins a session. It mirrors the original start: a no-op when
+// disabled, when a session is active, or during a long press.
+func (m *Machine) start(mode Mode, handsFree bool) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.disabled || m.session != nil || m.state.Phase == PhaseLongPressing {
+		return ""
+	}
+	requested := mode
+	if requested == "" {
+		requested = m.handler.DefaultMode()
+	}
+	if issue := m.handler.StartIssue(requested); issue != nil {
+		m.releaseSessionLocked()
+		m.retryInput = nil
+		m.state = State{Phase: PhaseError, Context: Context{
+			Mode: requested, Error: issue.Message, Issue: issue,
+		}}
+		return ""
+	}
+	session := m.newSession(requested)
+	m.session = session
+	m.retryInput = nil
+	m.state = State{Phase: PhaseStarting, Context: Context{
+		SessionID:            session.ID,
+		Mode:                 requested,
+		HandsFree:            handsFree,
+		IsStartingMicrophone: true,
+	}}
+	m.stopCountdownLocked()
+	m.countdownDone = make(chan struct{})
+	m.countdown = time.NewTicker(time.Second)
+	go m.runCountdown(session, m.countdownDone)
+	return session.ID
+}
+
+// runCountdown mirrors the original start() interval: every second it
+// publishes recorderTimeoutState, and finishes the session when the
+// remaining time reaches zero.
+func (m *Machine) runCountdown(session *Session, done <-chan struct{}) {
+	t := m.countdown
+	if t == nil {
+		return
+	}
+	defer t.Stop()
+	total := int(m.opts.Countdown / time.Second)
+	for {
+		select {
+		case <-done:
+			return
+		case <-t.C:
+			if !m.active(session) {
+				return
+			}
+			m.mu.Lock()
+			if m.session != session {
+				m.mu.Unlock()
+				return
+			}
+			startedAt := session.StartedAt
+			m.mu.Unlock()
+
+			remaining := total - int(time.Since(startedAt)/time.Second)
+			if remaining < 0 {
+				remaining = 0
+			}
+			until := remaining - 30
+			if until < 0 {
+				until = 0
+			}
+
+			m.mu.Lock()
+			if m.session != session {
+				m.mu.Unlock()
+				return
+			}
+			m.state.Context.RecorderTimeoutState = &TimeoutState{
+				RemainingTime:      remaining,
+				TimeUntilCountdown: until,
+			}
+			m.mu.Unlock()
+			m.emitState()
+
+			if remaining == 0 {
+				m.Finish()
+				return
+			}
+		}
+	}
+}
+
+// MarkStreaming mirrors markStreaming: the microphone started, so the phase
+// advances from starting to recording and the session clock restarts.
+func (m *Machine) MarkStreaming() {
+	m.mu.Lock()
+	s := m.session
+	if s == nil || m.state.Phase != PhaseStarting {
+		m.mu.Unlock()
+		return
+	}
+	s.StartedAt = time.Now()
+	handler := m.handler
+	m.mu.Unlock()
+
+	live := handler.BeginLive(s)
+
+	m.mu.Lock()
+	if m.session == s && m.state.Phase == PhaseStarting {
+		if live != nil {
+			s.Live = live
+			for _, chunk := range s.Frames {
+				live.PushPCM(chunk)
+			}
+			go m.forwardPartials(s.ID, live.Partials())
+		}
+		m.state.Phase = PhaseRecording
+		m.state.Context.IsStartingMicrophone = false
+	}
+	m.mu.Unlock()
+}
+
+// OnPartial mirrors broadcast('recording-machine:partial'): each live partial
+// transcript is forwarded with the owning session id. The returned function
+// unsubscribes the listener.
+func (m *Machine) OnPartial(fn func(sessionID, text string)) (unsubscribe func()) {
+	m.partialMu.Lock()
+	m.partialSeq++
+	id := m.partialSeq
+	m.partialListeners = append(m.partialListeners, partialListener{id: id, fn: fn})
+	m.partialMu.Unlock()
+	return func() {
+		m.partialMu.Lock()
+		defer m.partialMu.Unlock()
+		for i, l := range m.partialListeners {
+			if l.id == id {
+				m.partialListeners = append(m.partialListeners[:i], m.partialListeners[i+1:]...)
+				return
+			}
+		}
+	}
+}
+
+// OnState subscribes to state snapshots. The countdown publishes one snapshot
+// every second while a session is active; other transitions update State()
+// without emitting, since the renderer drives the visible lifecycle itself.
+func (m *Machine) OnState(fn func(State)) (unsubscribe func()) {
+	m.stateMu.Lock()
+	m.stateSeq++
+	id := m.stateSeq
+	m.stateListeners = append(m.stateListeners, stateListener{id: id, fn: fn})
+	m.stateMu.Unlock()
+	return func() {
+		m.stateMu.Lock()
+		defer m.stateMu.Unlock()
+		for i, l := range m.stateListeners {
+			if l.id == id {
+				m.stateListeners = append(m.stateListeners[:i], m.stateListeners[i+1:]...)
+				return
+			}
+		}
+	}
+}
+
+func (m *Machine) emitState() {
+	st := m.State()
+	m.stateMu.Lock()
+	listeners := append([]stateListener(nil), m.stateListeners...)
+	m.stateMu.Unlock()
+	for _, l := range listeners {
+		l.fn(st)
+	}
+}
+
+func (m *Machine) emitPartial(sessionID, text string) {
+	m.partialMu.Lock()
+	listeners := append([]partialListener(nil), m.partialListeners...)
+	m.partialMu.Unlock()
+	for _, l := range listeners {
+		l.fn(sessionID, text)
+	}
+}
+
+func (m *Machine) forwardPartials(sessionID string, partials <-chan string) {
+	if partials == nil {
+		return
+	}
+	for text := range partials {
+		m.emitPartial(sessionID, text)
+	}
+}
+
+// PushPCM appends audio frames during starting/recording/finishing and
+// forwards them to the live session. Stale or stopped sessions are ignored,
+// exactly like the original pushPcm.
+func (m *Machine) PushPCM(chunk []float32, sessionID string) {
+	m.mu.Lock()
+	s := m.session
+	if s == nil || sessionID != s.ID || s.Stopped {
+		m.mu.Unlock()
+		return
+	}
+	phase := m.state.Phase
+	if phase != PhaseStarting && phase != PhaseRecording && phase != PhaseFinishing {
+		m.mu.Unlock()
+		return
+	}
+	s.Frames = append(s.Frames, chunk)
+	live := s.Live
+	m.mu.Unlock()
+	if live != nil {
+		live.PushPCM(chunk)
+	}
+}
+
+// MarkStopped mirrors markStopped: the renderer acknowledges the microphone
+// drained, which resolves the finish waiter.
+func (m *Machine) MarkStopped(sessionID string) {
+	m.mu.Lock()
+	s := m.session
+	if s == nil || sessionID != s.ID {
+		m.mu.Unlock()
+		return
+	}
+	s.Stopped = true
+	s.StoppedAt = time.Now()
+	live := s.Live
+	m.mu.Unlock()
+	if live != nil {
+		live.Finish()
+	}
+	s.stopOnce.Do(func() { close(s.stopCh) })
+}
+
+// longPress mirrors setLongPressing: an active starting/recording session is
+// cancelled and the machine enters long_pressing, whose release returns to
+// idle.
+func (m *Machine) longPress() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.session == nil || (m.state.Phase != PhaseStarting && m.state.Phase != PhaseRecording) {
+		return
+	}
+	mode := m.state.Context.Mode
+	m.releaseSessionLocked()
+	m.state = State{Phase: PhaseLongPressing, Context: Context{Mode: mode}}
+}
+
+// retry mirrors the original retry(): reuse the audio retained from a failed
+// processing run. Without retained input it falls back to a fresh hands-free
+// start, exactly like the original's dispatch(START).
+func (m *Machine) retry() <-chan Completion {
+	m.mu.Lock()
+	retained := m.retryInput
+	if retained == nil {
+		m.mu.Unlock()
+		m.start("", true)
+		return nil
+	}
+	if m.session != nil || m.disabled {
+		m.mu.Unlock()
+		return nil
+	}
+
+	session := m.newSession(retained.Mode)
+	m.session = session
+	m.retryInput = nil
+	m.state = State{Phase: PhaseFinishing, Context: Context{SessionID: session.ID, Mode: session.Mode}}
+	ch := make(chan Completion, 1)
+	session.finishCh = ch
+	m.mu.Unlock()
+
+	go m.runRetry(session, *retained, ch)
+	return ch
+}
+
+// runRetry processes an already-captured input without waiting for the
+// microphone to drain.
+func (m *Machine) runRetry(s *Session, input Input, ch chan Completion) {
+	result, err := m.handler.Process(s.ctx, s, input)
+	if !m.active(s) {
+		ch <- Completion{Err: errors.New("recording: cancelled")}
+		return
+	}
+	if err != nil {
+		m.fail(s, err)
+		ch <- Completion{Err: err}
+		return
+	}
+	m.complete(s, result)
+	ch <- Completion{Result: result}
+}
+
+// Finish transitions to finishing and runs the pipeline. It returns a
+// channel that receives the completion, or nil when no session is active.
+func (m *Machine) Finish() <-chan Completion {
+	m.mu.Lock()
+	s := m.session
+	if s == nil {
+		m.mu.Unlock()
+		return nil
+	}
+	if s.finishCh != nil {
+		ch := s.finishCh
+		m.mu.Unlock()
+		return ch
+	}
+	m.stopCountdownLocked()
+	m.state.Phase = PhaseFinishing
+	m.state.Context.IsStartingMicrophone = false
+	s.finishCh = make(chan Completion, 1)
+	ch := s.finishCh
+	m.mu.Unlock()
+
+	go m.runFinish(s, ch)
+	return ch
+}
+
+func (m *Machine) runFinish(s *Session, ch chan Completion) {
+	select {
+	case <-s.stopCh:
+	case <-time.After(m.opts.StopTimeout):
+		m.fail(s, errors.New("The microphone timed out while stopping. Check permissions and try again."))
+		ch <- Completion{Err: errors.New("The microphone timed out while stopping. Check permissions and try again.")}
+		return
+	}
+
+	if !m.active(s) {
+		ch <- Completion{Err: errors.New("recording: cancelled")}
+		return
+	}
+
+	m.mu.Lock()
+	ctx := s.ctx
+	pcm := mergeFrames(s.Frames)
+	s.Frames = nil
+	mode := s.Mode
+	durationMs := int64(0)
+	if !s.StoppedAt.IsZero() {
+		durationMs = s.StoppedAt.Sub(s.StartedAt).Milliseconds()
+	} else {
+		durationMs = time.Since(s.StartedAt).Milliseconds()
+	}
+	config := s.Config
+	m.mu.Unlock()
+
+	input := Input{Kind: InputAudio, PCM: pcm, Mode: mode, DurationMs: durationMs, Config: config}
+	if len(pcm) == 0 {
+		m.Cancel()
+		ch <- Completion{Err: errors.New("recording: no audio captured")}
+		return
+	}
+
+	m.mu.Lock()
+	if m.session == s {
+		m.retryInput = &input
+	}
+	m.mu.Unlock()
+
+	result, err := m.handler.Process(ctx, s, input)
+	if !m.active(s) {
+		ch <- Completion{Err: errors.New("recording: cancelled")}
+		return
+	}
+	if err != nil {
+		m.fail(s, err)
+		ch <- Completion{Err: err}
+		return
+	}
+
+	m.complete(s, result)
+	ch <- Completion{Result: result}
+}
+
+// complete mirrors the idle-returning tail of the original complete().
+func (m *Machine) complete(s *Session, result *Result) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.session != s {
+		return
+	}
+	m.releaseSessionLocked()
+	m.retryInput = nil
+	m.state = idleState(s.Mode)
+}
+
+// Cancel aborts the active session and returns to idle.
+func (m *Machine) Cancel() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mode := m.state.Context.Mode
+	m.releaseSessionLocked()
+	m.retryInput = nil
+	m.state = idleState(mode)
+}
+
+// fail mirrors the original fail(): release the session and enter error with
+// an issue whose kind depends on the phase where the failure happened.
+func (m *Machine) fail(s *Session, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.session != s {
+		return
+	}
+	kind := IssueProcessing
+	if m.state.Phase == PhaseStarting || m.state.Phase == PhaseRecording {
+		kind = IssueMicrophone
+	}
+	mode := m.state.Context.Mode
+	canRetry := kind == IssueProcessing && m.retryInput != nil
+	m.releaseSessionLocked()
+	m.state = State{Phase: PhaseError, Context: Context{
+		Mode:  mode,
+		Error: err.Error(),
+		Issue: &Issue{Kind: kind, Message: err.Error(), CanRetry: canRetry},
+	}}
+}
+
+// failLocked is fail assuming the caller holds m.mu.
+func (m *Machine) failLocked(s *Session, err error) {
+	if m.session != s {
+		return
+	}
+	kind := IssueProcessing
+	if m.state.Phase == PhaseStarting || m.state.Phase == PhaseRecording {
+		kind = IssueMicrophone
+	}
+	mode := m.state.Context.Mode
+	canRetry := kind == IssueProcessing && m.retryInput != nil
+	m.releaseSessionLocked()
+	m.state = State{Phase: PhaseError, Context: Context{
+		Mode:  mode,
+		Error: err.Error(),
+		Issue: &Issue{Kind: kind, Message: err.Error(), CanRetry: canRetry},
+	}}
+}
+
+func (m *Machine) newSession(mode Mode) *Session {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Session{
+		ID:           m.handler.NewID(),
+		AsrRequestID: m.handler.NewID(),
+		StartedAt:    time.Now(),
+		Mode:         mode,
+		Frames:       [][]float32{},
+		Config:       m.handler.SnapshotConfig(),
+		stopCh:       make(chan struct{}),
+		ctx:          ctx,
+		cancel:       cancel,
+	}
+}
+
+func (m *Machine) active(s *Session) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.session == s && s.ctx.Err() == nil
+}
+
+func (m *Machine) releaseSessionLocked() *Session {
+	s := m.session
+	m.session = nil
+	m.stopCountdownLocked()
+	if s != nil {
+		s.cancel()
+		if s.Live != nil {
+			s.Live.Abort()
+		}
+		s.stopOnce.Do(func() { close(s.stopCh) })
+		s.Frames = nil
+	}
+	return s
+}
+
+func (m *Machine) stopCountdownLocked() {
+	if m.countdown != nil {
+		m.countdown.Stop()
+		m.countdown = nil
+	}
+	if m.countdownDone != nil {
+		close(m.countdownDone)
+		m.countdownDone = nil
+	}
+}
+
+func idleState(mode Mode) State {
+	return State{Phase: PhaseIdle, Context: Context{Mode: mode}}
+}
+
+// mergeFrames mirrors the original mergeFrames: one contiguous Float32Array.
+func mergeFrames(frames [][]float32) []float32 {
+	n := 0
+	for _, f := range frames {
+		n += len(f)
+	}
+	out := make([]float32, 0, n)
+	for _, f := range frames {
+		out = append(out, f...)
+	}
+	return out
+}
