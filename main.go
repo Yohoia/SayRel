@@ -467,6 +467,11 @@ func main() {
 			hubApp.Hide()
 		})
 		tray.SetMenu(buildTrayMenu(hubApp))
+		// SAYREL_SHOW_HUB opens the hub at launch, for screenshot comparison
+		// with Typeless without driving the tray icon.
+		if os.Getenv("SAYREL_SHOW_HUB") != "" {
+			hubApp.Show()
+		}
 
 		handler := flow.NewWithAudio(config, insert, audioSink, historySink)
 		if settingsStore != nil {

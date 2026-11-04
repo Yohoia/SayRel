@@ -33,13 +33,22 @@ const (
 	iconButtonRadius = 6
 	iconSize         = 16
 
-	// Main pane wy1 (:174385): px CO = 24, min width 540.
-	contentPadX     = 24
+	// Main pane wy1 (:174385): px CO = 24, min width 540, top inset
+	// _y1 = 0x24 while online (A = 44 offline).
+	contentPadX   = 24
+	contentPadTop = 36
+	// homeTitleNudge corrects mygo's line box, which puts a fixed line
+	// height's extra space above the glyphs where CSS splits it; measured
+	// against a Typeless 2.10.0 screenshot (title ink top 39 vs 48.5).
+	homeTitleNudge  = -9.5
 	contentMinWidth = 540
 
-	// Page title jM1 (:165214): Prompt 36/40 weight 500.
+	// Page title jM1 (:165214): Prompt 36/40 weight 500. The home page
+	// title uses yM1 (:165233): Prompt 48/54 weight 500.
 	pageTitleSize = 36
 	pageTitleLine = 40
+	homeTitleSize = 48
+	homeTitleLine = 54
 
 	// Settings modal vf1 (:160950): paper 940×652 max, radius 12, margin
 	// 40; left menu lf1 202 wide, padding 20/12; right pane rf1 padding

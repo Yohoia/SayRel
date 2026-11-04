@@ -27,9 +27,10 @@ func (a *App) sidebar(c *ui.Context, p palette) {
 		card := ui.Column(c).Grow(1).Radius(sidebarRadius).Background(p.fillContainerThin).Clip()
 		card.Padding(titleBarHeight, sidebarPadX, 8, sidebarPadX)
 		card.Children(func() {
-			// Logo row: pl 8, pt 8, pb 16, gap 8.
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(8, 0, 16, 8).Children(func() {
-				ui.Text(c, "SayRel").Font("Prompt").FontWeight(600).FontSize(18).TextColor(p.textPrimary)
+			// Logo row: pl 8, pt 8, pb 16, gap 8, holding a 24px-tall
+			// logo (logoSize 109 at the 110×24 viewBox).
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(8, 0, 16, 8).Height(8 + 24 + 16).Children(func() {
+				ui.Text(c, "SayRel").Font("Prompt").FontWeight(600).FontSize(22).FixedLineHeight(24).TextColor(p.textPrimary)
 			})
 			ui.Column(c).Gap(navListGap).Children(func() {
 				a.navItem(c, p, RouteHome, "首页", referenceIcons["home"])
@@ -97,7 +98,7 @@ func (a *App) iconButton(c *ui.Context, p palette, key, tip string, icon *ui.SVG
 // title bar height.
 func (a *App) main(c *ui.Context, p palette) {
 	ui.Scroll(c).Grow(1).MinWidth(contentMinWidth).Children(func() {
-		ui.Column(c).Padding(titleBarHeight, contentPadX, 16, contentPadX).Gap(24).Children(func() {
+		ui.Column(c).Padding(contentPadTop, contentPadX, 16, contentPadX).Gap(24).Children(func() {
 			switch a.route {
 			case RouteHistory:
 				a.historyPage(c, p)
@@ -117,7 +118,9 @@ func pageTitle(c *ui.Context, p palette, title string) {
 }
 
 func (a *App) homePage(c *ui.Context, p palette) {
-	pageTitle(c, p, "首页")
+	// hub__home__v2__title, in the home page's larger yM1 style.
+	ui.Text(c, "说话，不要打字").Font("Prompt").FontWeight(500).FontSize(homeTitleSize).
+		FixedLineHeight(homeTitleLine).TextColor(p.textPrimary).Margin(homeTitleNudge, 0, 0, 0)
 	placeholder(c, p, "统计与使用概览待接入。")
 }
 
