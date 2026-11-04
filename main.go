@@ -330,8 +330,19 @@ func (rc *recordingController) handleCompletion(completion <-chan recording.Comp
 	}()
 }
 
+// appQuitting lets windows that hide on close (hub, answer card) close for
+// real during a quit: mygo's quit closes every window first and any refusal
+// cancels it, which left Quit in the tray menu doing nothing.
+var appQuitting atomic.Bool
+
 func main() {
 	mygo.App.SetName("SayRel")
+	// SayRel src/main/index.ts: a second launch quits and the running
+	// instance opens the hub (OnSecondInstance below).
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { appQuitting.Store(true) })
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	mygo.Use(updaternative.Plugin)
 	if err := hub.RegisterFonts(); err != nil {
@@ -586,9 +597,13 @@ func main() {
 		})
 		hubApp.SetWindow(hubWin)
 		hubWin.OnClose(func(e *mygo.CloseEvent) {
+			if appQuitting.Load() {
+				return
+			}
 			e.PreventDefault()
 			hubApp.Hide()
 		})
+		mygo.App.OnSecondInstance(func([]string, string) { hubApp.Show() })
 		tray.SetMenu(buildTrayMenu(hubApp))
 		// SAYREL_SHOW_HUB opens the hub at launch, for screenshot comparison
 		// with Typeless without driving the tray icon.
@@ -794,7 +809,12 @@ func main() {
 				controller.stopLongPress()
 			}
 		})
-		_ = unsub
+		// Match SayRel's before-quit cleanup: detach the Go listener before
+		// stopping the native monitor, which can emit a final cancelled key.
+		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+			unsub()
+			native.KeyboardStop()
+		})
 
 		if err := native.KeyboardStart(); err != nil {
 			log.Println("keyboard:", err)

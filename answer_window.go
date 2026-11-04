@@ -38,7 +38,13 @@ func newAnswerWindow() *answerWindow {
 	})
 	a.win = mygo.NewWindow(mygo.WindowOptions{Title: "AI result", Width: 800, Height: 800, Panel: true, Transparent: true, BackgroundColor: "#00000000", DisableShadow: true, AlwaysOnTop: true, SkipTaskbar: true, Hidden: true, Content: ui.View(a.view.View)})
 	a.win.SetVisibleOnAllWorkspaces(true)
-	a.win.OnClose(func(e *mygo.CloseEvent) { e.PreventDefault(); a.win.Hide() })
+	a.win.OnClose(func(e *mygo.CloseEvent) {
+		if appQuitting.Load() {
+			return
+		}
+		e.PreventDefault()
+		a.win.Hide()
+	})
 	mygo.App.OnQuit(func() { close(a.done) })
 	go func() {
 		timer := time.NewTicker(100 * time.Millisecond)

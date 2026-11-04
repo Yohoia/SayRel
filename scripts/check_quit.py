@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Native macOS quit regression; use --ref <commit> to check an older version.
+
+Runs the real app with isolated data and without Swift helpers. A Go overlay
+adds a timed quit probe, so no test hook is included in the shipping app.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parent.parent
+PROBE = r'''
+func init() {
+    mygo.App.SetPath(mygo.PathUserData, os.Getenv("SAYREL_QUIT_TEST_DATA"))
+    mygo.App.SetPath(mygo.PathResources, os.Getenv("SAYREL_QUIT_TEST_DATA"))
+    mygo.App.OnQuit(func() { log.Println("[quit-test] cleanup reached") })
+    mygo.App.WhenReady(func() {
+        go func() {
+            time.Sleep(500 * time.Millisecond)
+            mygo.RunOnMain(func() {
+                var hub, answer *mygo.Window
+                for _, w := range mygo.Windows() {
+                    switch w.Title() {
+                    case "SayRel": if !w.IsPanel() { hub = w }
+                    case "AI result": answer = w
+                    }
+                }
+                if hub == nil || answer == nil { panic("quit-test: app windows missing") }
+                switch os.Getenv("SAYREL_QUIT_TEST_SCENARIO") {
+                case "close-windows":
+                    for _, w := range []*mygo.Window{hub, answer} {
+                        w.Show()
+                        w.Close()
+                        if w.IsDestroyed() || w.IsVisible() { panic(fmt.Sprintf("quit-test: close %s: destroyed=%v visible=%v", w.Title(), w.IsDestroyed(), w.IsVisible())) }
+                    }
+                case "visible-answer":
+                    hub.Show()
+                    answer.Show()
+                }
+                log.Println("[quit-test] requesting quit")
+                mygo.App.Quit()
+            })
+        }()
+    })
+}
+'''
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ref", help="Read app source files from this Git ref")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="sayrel-quit-") as directory:
+        temp = Path(directory)
+        replacements = {}
+        for name in ("main.go", "answer_window.go"):
+            source = (subprocess.check_output(["git", "show", f"{args.ref}:{name}"], cwd=ROOT).decode()
+                      if args.ref else (ROOT / name).read_text())
+            if name == "main.go":
+                source = source.replace('mygo.App.SetName("SayRel")',
+                                        'mygo.App.SetName("SayRel Quit Test")', 1) + PROBE
+            target = temp / name
+            target.write_text(source)
+            replacements[str(ROOT / name)] = str(target)
+        overlay = temp / "overlay.json"
+        overlay.write_text(json.dumps({"Replace": replacements}))
+        binary = temp / "quit-test"
+        env = dict(os.environ, GOCACHE="/private/tmp/mygo-sayrel-gocache")
+        env.pop("SAYREL_SHOW_HUB", None)
+        subprocess.run(["go", "build", "-overlay", str(overlay), "-o", str(binary), "."],
+                       cwd=ROOT, env=env, check=True)
+        for scenario in ("hidden", "close-windows", "visible-answer"):
+            data = temp / scenario
+            data.mkdir()
+            env.update(SAYREL_QUIT_TEST_DATA=str(data), SAYREL_QUIT_TEST_SCENARIO=scenario)
+            try:
+                result = subprocess.run([str(binary)], cwd=ROOT, env=env, capture_output=True,
+                                        text=True, timeout=12)
+            except subprocess.TimeoutExpired as error:
+                output = error.stderr or b""
+                if isinstance(output, bytes):
+                    output = output.decode(errors="replace")
+                requested = "[quit-test] requesting quit" in output
+                raise SystemExit(f"FAIL {scenario}: {'quit requested but process stayed alive' if requested else 'startup timed out'}")
+            if result.returncode or "[quit-test] cleanup reached" not in result.stderr:
+                print(result.stderr)
+                raise SystemExit(f"FAIL {scenario}: exit={result.returncode}, cleanup not confirmed")
+            print(f"PASS {scenario}: process exited and cleanup ran", flush=True)
+
+
+if __name__ == "__main__":
+    main()
