@@ -71,6 +71,8 @@ Typeless 对照文件位于 `Typeless/analysis/beautified/renderer/static/`；�
 
 ### 翻译与回复窗口逐项对照（2026-11-05）
 
+语言标签兼容：旧设置可能保存 `zh`、`pt` 等基础代码，而 Typeless 名称表仅包含相应地区变体。悬浮菜单现在先沿用 Typeless 字典，缺项时按 SayRel `ModeIndicator.tsx` 的 `Intl.DisplayNames` 行为使用 CLDR 名称兜底；中文界面的 `zh` 显示“中文”，英文界面显示“Chinese”，不修改保存的目标代码。回归测试覆盖基础代码、中英文界面和现有地区标签。
+
 直接使用本地 Typeless 编译组件渲染参照图，未另画设计稿：`DOsqn1Op.js` 的 `Xn/Rs/Zr/So` 对照翻译提示、语言菜单与蓝绿光效；`BKM3Eizp.js` 的 `ue/ce/se` 和 `BLoXaKuQ.mjs` 对照回复卡、提问区及独立测高。参考渲染使用隔离的模拟 IPC，不读取用户设置或调用模型。
 
 - 翻译提示按原版 40px 高、14/16px 文字、SVG 双箭头及两层阴影还原。菜单以语言按钮左移 5px、底部偏移 5px 锚定，随内容计算宽度，保留反序语言列表、选中态、添加语言入口和悬停关闭。语言长度变化使用原版右端位置补偿与 200ms 过渡。

@@ -8,6 +8,20 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestTranslationLabelsUseNamesForLegacyLanguageCodes(t *testing.T) {
+	for _, tc := range []struct{ locale, code, want string }{
+		{"zh-CN", "zh", "中文"}, {"zh-CN", "en", "英语"},
+		{"en", "zh", "Chinese"}, {"en", "en", "English"},
+		{"zh-CN", "pt", "葡萄牙语"}, {"en", "pt", "Portuguese"},
+		{"zh-CN", "zh-CN", "简体中文（中国大陆）"},
+		{"en", "zh-TW", "Traditional Chinese (Taiwan)"},
+	} {
+		if got := LanguageLabel(tc.locale, tc.code); got != tc.want {
+			t.Errorf("LanguageLabel(%q,%q)=%q,want %q", tc.locale, tc.code, got, tc.want)
+		}
+	}
+}
+
 func TestTranslationPopoverMatchesTriggerAndKeepsSaveFailure(t *testing.T) {
 	b := &Bar{Status: StatusHandsFree, Mode: "translation", Volume: .7}
 	fail := true

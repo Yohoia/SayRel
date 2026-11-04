@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/text/language"
+	"golang.org/x/text/language/display"
 )
 
 // Extracted from Typeless's client catalogs; names reflect this application.
@@ -218,6 +220,18 @@ func LanguageLabel(locale, code string) string {
 	key := "language_selector__option__" + strings.ReplaceAll(strings.ToLower(code), "-", "_")
 	if label := catalogs[lang][key]; label != "" {
 		return label
+	}
+	// SayRel ModeIndicator.tsx falls back to Intl.DisplayNames for base
+	// codes saved before the Typeless catalog (e.g. zh, rather than zh-CN).
+	// Use CLDR names for that display fallback; keep the saved code intact.
+	if tag, err := language.Parse(code); err == nil {
+		names := display.English.Languages()
+		if lang == "zh-CN" {
+			names = display.Chinese.Languages()
+		}
+		if label := names.Name(tag); label != "" {
+			return label
+		}
 	}
 	return code
 }
