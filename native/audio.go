@@ -21,10 +21,13 @@ var (
 )
 
 var (
-	audioMu       sync.Mutex
-	audioCallback uintptr
-	audioOnPCM    func(data []int16, level float32)
-	audioStarted  bool
+	// Serialize device lifecycle calls independently of PCM dispatch. Native
+	// start/stop may wait for an in-flight callback to return.
+	audioLifecycleMu sync.Mutex
+	audioMu          sync.Mutex
+	audioCallback    uintptr
+	audioOnPCM       func(data []int16, level float32)
+	audioStarted     bool
 )
 
 func loadAudio() error {
@@ -61,8 +64,8 @@ func AudioStart(deviceID string, onPCM func(data []int16, level float32)) error 
 	if err := loadAudio(); err != nil {
 		return err
 	}
-	audioMu.Lock()
-	defer audioMu.Unlock()
+	audioLifecycleMu.Lock()
+	defer audioLifecycleMu.Unlock()
 	if audioStarted {
 		return nil
 	}
@@ -71,8 +74,13 @@ func AudioStart(deviceID string, onPCM func(data []int16, level float32)) error 
 			dispatchAudio(data, frames, level)
 		})
 	}
+	audioMu.Lock()
 	audioOnPCM = onPCM
+	audioMu.Unlock()
 	if ret := audioStartC(deviceID, audioCallback); ret != 0 {
+		audioMu.Lock()
+		audioOnPCM = nil
+		audioMu.Unlock()
 		return fmt.Errorf("native: audioStart failed (%d)", ret)
 	}
 	audioStarted = true
@@ -84,14 +92,16 @@ func AudioStop() {
 	if loadAudio() != nil {
 		return
 	}
-	audioMu.Lock()
-	defer audioMu.Unlock()
+	audioLifecycleMu.Lock()
+	defer audioLifecycleMu.Unlock()
 	if !audioStarted {
 		return
 	}
 	_ = audioStopC()
 	audioStarted = false
+	audioMu.Lock()
 	audioOnPCM = nil
+	audioMu.Unlock()
 }
 
 // AudioLevel returns the last computed RMS level in 0..1.

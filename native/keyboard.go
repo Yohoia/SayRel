@@ -36,10 +36,13 @@ var (
 )
 
 var (
-	kbMu        sync.Mutex
-	kbListeners []func(KeyEvent)
-	kbStarted   bool
-	kbCallback  uintptr
+	// stopMonitor emits a final cancelled gesture synchronously. It must
+	// never run with kbMu held, since dispatchKeyEvent takes that lock.
+	kbLifecycleMu sync.Mutex
+	kbMu          sync.Mutex
+	kbListeners   []func(KeyEvent)
+	kbStarted     bool
+	kbCallback    uintptr
 )
 
 func loadKeyboard() error {
@@ -92,8 +95,8 @@ func KeyboardStart() error {
 	if err := loadKeyboard(); err != nil {
 		return err
 	}
-	kbMu.Lock()
-	defer kbMu.Unlock()
+	kbLifecycleMu.Lock()
+	defer kbLifecycleMu.Unlock()
 	if kbStarted {
 		return nil
 	}
@@ -114,8 +117,8 @@ func KeyboardStop() {
 	if loadKeyboard() != nil {
 		return
 	}
-	kbMu.Lock()
-	defer kbMu.Unlock()
+	kbLifecycleMu.Lock()
+	defer kbLifecycleMu.Unlock()
 	if !kbStarted {
 		return
 	}
