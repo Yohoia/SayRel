@@ -46,6 +46,7 @@
 - 这些目录会被系统自动给 `.app` 打上 `com.apple.FinderInfo` 和 `com.apple.fileprovider.fpfs#P`，导致 `codesign --verify --deep --strict` 报 `resource fork, Finder information, or similar detritus not allowed`。
 - `com.apple.provenance`（本机几乎所有新文件都有）不影响签名，无需处理。
 - 本项目已移到 `/Users/yohoia/mygo-SayRel`，`mygo build` 后严格签名校验可通过。
+- 正式版实机验收用 `sh scripts/launch_app.sh`（经 macOS LaunchServices 打开 `.app`），不要从终端直接执行 `Contents/MacOS/SayRel`。2026-11-05 实测后者会把麦克风授权归属到启动它的 Codex；TCC 因 Codex 缺少音频 entitlement 拒绝请求，即使 SayRel 的签名、entitlement 和用途声明均有效，应用侧仍可能显示“尚未询问”却无法录音。使用已授权的系统应用入口启动后再验收，不重置或修改 TCC 数据库。
 
 ## 3. 参考项目的做法
 
