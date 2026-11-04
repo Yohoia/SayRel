@@ -98,7 +98,7 @@ func (a *App) featureTour(c *ui.Context, p palette) {
 				hubText(c, "探索关键功能").Font("Prompt").FontSize(36).FixedLineHeight(40).FontWeight(500).TextColor(p.textPrimary)
 				hubText(c, "关于口述、翻译和提问的指导示例。").FontSize(16).FixedLineHeight(24).TextColor(p.textSecondary)
 			})
-			ui.Scroll(c.Key("tour-features")).Grow(1).Children(func() {
+			scroll(c.Key("tour-features")).Grow(1).Children(func() {
 				ui.Row(c).Gap(24).Children(func() {
 					for i, item := range []struct{ key, title, description string }{{"dictate", "口述", "杂乱的想法 → 清晰的文字"}, {"translate", "翻译", "自然的语言 → 清晰、地道的写作"}, {"ask", "问任何问题", "编辑或询问文本"}} {
 						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Height(max(290, min(652, height-80)-136)).Gap(16).Padding(16).Radius(16).Border(1, p.borderThin).Background(p.backgroundTopLayer).Children(func() {

@@ -2,6 +2,10 @@ package hub
 
 import "github.com/egoist/mygo/ui"
 
+// Keep wheel/trackpad, focus and accessibility scrolling while hiding the
+// overlay indicators and their drag targets throughout the application.
+func scroll(c *ui.Context) ui.Element { return ui.Scroll(c).Scrollbars(false) }
+
 // Shared controls reproduce the renderer's neutral pills, 32px actions,
 // and compact dialogs rather than inheriting toolkit widget styling.
 func pillButton(c *ui.Context, p palette, key, label string, primary bool) ui.Element {

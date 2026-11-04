@@ -64,7 +64,7 @@ func (a *App) historyPage(c *ui.Context, p palette) {
 				})
 				return
 			}
-			ui.Scroll(c.Key("history-list")).TrackScroll(&a.historyScroll).Grow(1).Children(func() {
+			scroll(c.Key("history-list")).TrackScroll(&a.historyScroll).Grow(1).Children(func() {
 				ui.Column(c).Children(func() {
 					for start := 0; start < len(visible); {
 						date := historyDate(visible[start].CreatedAt)

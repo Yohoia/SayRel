@@ -40,7 +40,7 @@ func TestRenderShots(t *testing.T) {
 		tester.SetDark(dark)
 		tester.Frame()
 		tester.Advance(300 * time.Millisecond)
-		for _, want := range []string{"首页", "历史记录", "词典"} {
+		for _, want := range []string{"首页", "服务商", "历史记录", "词典"} {
 			if _, ok := tester.Find(want); !ok {
 				t.Errorf("%s: sidebar item %q missing", mode, want)
 			}
@@ -54,7 +54,7 @@ func TestRenderShots(t *testing.T) {
 		if !app.modalOpen || app.menu != MenuSettings {
 			t.Fatalf("%s: settings modal not open (open=%v menu=%q)", mode, app.modalOpen, app.menu)
 		}
-		for _, want := range []string{"服务商", "快捷键", "翻译", "随便问", "语言"} {
+		for _, want := range []string{"快捷键", "翻译", "随便问", "语言"} {
 			if _, ok := tester.Find(want); !ok {
 				t.Errorf("%s: settings modal is missing %q", mode, want)
 			}

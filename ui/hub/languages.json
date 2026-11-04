@@ -1,0 +1,765 @@
+[
+  {
+    "code": "en-US",
+    "base": "en",
+    "native": "English (US)",
+    "en": "English (US)",
+    "zh": "英语（美国）"
+  },
+  {
+    "code": "en-GB",
+    "base": "en",
+    "native": "English (UK)",
+    "en": "English (UK)",
+    "zh": "英语（英国）"
+  },
+  {
+    "code": "en-AU",
+    "base": "en",
+    "native": "English (AU)",
+    "en": "English (AU)",
+    "zh": "英语（澳大利亚）"
+  },
+  {
+    "code": "en-CA",
+    "base": "en",
+    "native": "English (CA)",
+    "en": "English (CA)",
+    "zh": "英语（加拿大）"
+  },
+  {
+    "code": "zh-CN",
+    "base": "zh",
+    "native": "简体中文（中国大陆）",
+    "en": "Simplified Chinese (Mainland China)",
+    "zh": "简体中文（中国大陆）"
+  },
+  {
+    "code": "zh-HK",
+    "base": "zh",
+    "native": "繁體中文 (香港)",
+    "en": "Traditional Chinese (Hong Kong)",
+    "zh": "繁体中文（香港）"
+  },
+  {
+    "code": "zh-TW",
+    "base": "zh",
+    "native": "繁體中文 (台灣)",
+    "en": "Traditional Chinese (Taiwan)",
+    "zh": "繁体中文（台湾）"
+  },
+  {
+    "code": "ar-EG",
+    "base": "ar",
+    "native": "العربية (مصر)",
+    "en": "Arabic (Egypt)",
+    "zh": "阿拉伯语（埃及）"
+  },
+  {
+    "code": "ar-SA",
+    "base": "ar",
+    "native": "العربية (السعودية)",
+    "en": "Arabic (Saudi Arabia)",
+    "zh": "阿拉伯语（沙特阿拉伯）"
+  },
+  {
+    "code": "fr-FR",
+    "base": "fr",
+    "native": "Français (France)",
+    "en": "French (France)",
+    "zh": "法语（法国）"
+  },
+  {
+    "code": "fr-CA",
+    "base": "fr",
+    "native": "Français (Canada)",
+    "en": "French (Canada)",
+    "zh": "法语（加拿大）"
+  },
+  {
+    "code": "nb",
+    "base": "nb",
+    "native": "Norsk bokmål",
+    "en": "Norwegian (Bokmål)",
+    "zh": "挪威语（书面挪威语）"
+  },
+  {
+    "code": "pt-PT",
+    "base": "pt",
+    "native": "Português (Portugal)",
+    "en": "Portuguese (Portugal)",
+    "zh": "葡萄牙语（葡萄牙）"
+  },
+  {
+    "code": "pt-BR",
+    "base": "pt",
+    "native": "Português (Brasil)",
+    "en": "Portuguese (Brazil)",
+    "zh": "葡萄牙语（巴西）"
+  },
+  {
+    "code": "es-MX",
+    "base": "es",
+    "native": "Español (México)",
+    "en": "Spanish (Mexico)",
+    "zh": "西班牙语（墨西哥）"
+  },
+  {
+    "code": "es-ES",
+    "base": "es",
+    "native": "Español (España)",
+    "en": "Spanish (Spain)",
+    "zh": "西班牙语（西班牙）"
+  },
+  {
+    "code": "es-US",
+    "base": "es",
+    "native": "Español (Estados Unidos)",
+    "en": "Spanish (United States)",
+    "zh": "西班牙语（美国）"
+  },
+  {
+    "code": "af",
+    "base": "af",
+    "native": "Afrikaans",
+    "en": "Afrikaans",
+    "zh": "南非荷兰语"
+  },
+  {
+    "code": "sq",
+    "base": "sq",
+    "native": "shqip",
+    "en": "Albanian",
+    "zh": "阿尔巴尼亚语"
+  },
+  {
+    "code": "am",
+    "base": "am",
+    "native": "አማርኛ",
+    "en": "Amharic",
+    "zh": "阿姆哈拉语"
+  },
+  {
+    "code": "hy",
+    "base": "hy",
+    "native": "հայերեն",
+    "en": "Armenian",
+    "zh": "亚美尼亚语"
+  },
+  {
+    "code": "as",
+    "base": "as",
+    "native": "অসমীয়া",
+    "en": "Assamese",
+    "zh": "阿萨姆语"
+  },
+  {
+    "code": "az",
+    "base": "az",
+    "native": "azərbaycan",
+    "en": "Azerbaijani",
+    "zh": "阿塞拜疆语"
+  },
+  {
+    "code": "ba",
+    "base": "ba",
+    "native": "башҡорт теле",
+    "en": "Bashkir",
+    "zh": "巴什基尔语"
+  },
+  {
+    "code": "eu",
+    "base": "eu",
+    "native": "euskara",
+    "en": "Basque",
+    "zh": "巴斯克语"
+  },
+  {
+    "code": "be",
+    "base": "be",
+    "native": "беларуская",
+    "en": "Belarusian",
+    "zh": "白俄罗斯语"
+  },
+  {
+    "code": "bn",
+    "base": "bn",
+    "native": "বাংলা",
+    "en": "Bengali",
+    "zh": "孟加拉语"
+  },
+  {
+    "code": "bs",
+    "base": "bs",
+    "native": "bosanski",
+    "en": "Bosnian",
+    "zh": "波斯尼亚语"
+  },
+  {
+    "code": "br",
+    "base": "br",
+    "native": "brezhoneg",
+    "en": "Breton",
+    "zh": "布列塔尼语"
+  },
+  {
+    "code": "bg",
+    "base": "bg",
+    "native": "български",
+    "en": "Bulgarian",
+    "zh": "保加利亚语"
+  },
+  {
+    "code": "my",
+    "base": "my",
+    "native": "မြန်မာ",
+    "en": "Burmese",
+    "zh": "缅甸语"
+  },
+  {
+    "code": "ca",
+    "base": "ca",
+    "native": "català",
+    "en": "Catalan",
+    "zh": "加泰罗尼亚语"
+  },
+  {
+    "code": "hr",
+    "base": "hr",
+    "native": "hrvatski",
+    "en": "Croatian",
+    "zh": "克罗地亚语"
+  },
+  {
+    "code": "cs",
+    "base": "cs",
+    "native": "čeština",
+    "en": "Czech",
+    "zh": "捷克语"
+  },
+  {
+    "code": "da",
+    "base": "da",
+    "native": "dansk",
+    "en": "Danish",
+    "zh": "丹麦语"
+  },
+  {
+    "code": "nl",
+    "base": "nl",
+    "native": "Nederlands",
+    "en": "Dutch",
+    "zh": "荷兰语"
+  },
+  {
+    "code": "et",
+    "base": "et",
+    "native": "eesti",
+    "en": "Estonian",
+    "zh": "爱沙尼亚语"
+  },
+  {
+    "code": "fo",
+    "base": "fo",
+    "native": "føroyskt",
+    "en": "Faroese",
+    "zh": "法罗语"
+  },
+  {
+    "code": "fi",
+    "base": "fi",
+    "native": "suomi",
+    "en": "Finnish",
+    "zh": "芬兰语"
+  },
+  {
+    "code": "gl",
+    "base": "gl",
+    "native": "galego",
+    "en": "Galician",
+    "zh": "加利西亚语"
+  },
+  {
+    "code": "ka",
+    "base": "ka",
+    "native": "ქართული",
+    "en": "Georgian",
+    "zh": "格鲁吉亚语"
+  },
+  {
+    "code": "de",
+    "base": "de",
+    "native": "Deutsch",
+    "en": "German",
+    "zh": "德语"
+  },
+  {
+    "code": "el",
+    "base": "el",
+    "native": "Ελληνικά",
+    "en": "Greek",
+    "zh": "希腊语"
+  },
+  {
+    "code": "gu",
+    "base": "gu",
+    "native": "ગુજરાતી",
+    "en": "Gujarati",
+    "zh": "古吉拉特语"
+  },
+  {
+    "code": "ht",
+    "base": "ht",
+    "native": "Haitian Creole",
+    "en": "Haitian Creole",
+    "zh": "海地克里奥尔语"
+  },
+  {
+    "code": "ha",
+    "base": "ha",
+    "native": "Hausa",
+    "en": "Hausa",
+    "zh": "豪萨语"
+  },
+  {
+    "code": "haw",
+    "base": "haw",
+    "native": "ʻŌlelo Hawaiʻi",
+    "en": "Hawaiian",
+    "zh": "夏威夷语"
+  },
+  {
+    "code": "he",
+    "base": "he",
+    "native": "עברית",
+    "en": "Hebrew",
+    "zh": "希伯来语"
+  },
+  {
+    "code": "hi",
+    "base": "hi",
+    "native": "हिन्दी",
+    "en": "Hindi",
+    "zh": "印地语"
+  },
+  {
+    "code": "hu",
+    "base": "hu",
+    "native": "magyar",
+    "en": "Hungarian",
+    "zh": "匈牙利语"
+  },
+  {
+    "code": "is",
+    "base": "is",
+    "native": "íslenska",
+    "en": "Icelandic",
+    "zh": "冰岛语"
+  },
+  {
+    "code": "id",
+    "base": "id",
+    "native": "bahasa Indonesia",
+    "en": "Indonesian",
+    "zh": "印尼语"
+  },
+  {
+    "code": "it",
+    "base": "it",
+    "native": "italiano",
+    "en": "Italian",
+    "zh": "意大利语"
+  },
+  {
+    "code": "ja",
+    "base": "ja",
+    "native": "日本語",
+    "en": "Japanese",
+    "zh": "日语"
+  },
+  {
+    "code": "jv",
+    "base": "jv",
+    "native": "Jawa",
+    "en": "Javanese",
+    "zh": "爪哇语"
+  },
+  {
+    "code": "kn",
+    "base": "kn",
+    "native": "ಕನ್ನಡ",
+    "en": "Kannada",
+    "zh": "卡纳达语"
+  },
+  {
+    "code": "kk",
+    "base": "kk",
+    "native": "қазақ тілі",
+    "en": "Kazakh",
+    "zh": "哈萨克语"
+  },
+  {
+    "code": "km",
+    "base": "km",
+    "native": "ខ្មែរ",
+    "en": "Khmer",
+    "zh": "高棉语"
+  },
+  {
+    "code": "ko",
+    "base": "ko",
+    "native": "한국어",
+    "en": "Korean",
+    "zh": "韩语"
+  },
+  {
+    "code": "lo",
+    "base": "lo",
+    "native": "ລາວ",
+    "en": "Lao",
+    "zh": "老挝语"
+  },
+  {
+    "code": "la",
+    "base": "la",
+    "native": "Lingua latina",
+    "en": "Latin",
+    "zh": "拉丁语"
+  },
+  {
+    "code": "lv",
+    "base": "lv",
+    "native": "latviešu",
+    "en": "Latvian",
+    "zh": "拉脱维亚语"
+  },
+  {
+    "code": "ln",
+    "base": "ln",
+    "native": "lingála",
+    "en": "Lingala",
+    "zh": "林加拉语"
+  },
+  {
+    "code": "lt",
+    "base": "lt",
+    "native": "lietuvių",
+    "en": "Lithuanian",
+    "zh": "立陶宛语"
+  },
+  {
+    "code": "lb",
+    "base": "lb",
+    "native": "Lëtzebuergesch",
+    "en": "Luxembourgish",
+    "zh": "卢森堡语"
+  },
+  {
+    "code": "mk",
+    "base": "mk",
+    "native": "македонски",
+    "en": "Macedonian",
+    "zh": "马其顿语"
+  },
+  {
+    "code": "mg",
+    "base": "mg",
+    "native": "Malagasy",
+    "en": "Malagasy",
+    "zh": "马尔加什语"
+  },
+  {
+    "code": "ms",
+    "base": "ms",
+    "native": "bahasa Malaysia",
+    "en": "Malay",
+    "zh": "马来语"
+  },
+  {
+    "code": "ml",
+    "base": "ml",
+    "native": "മലയാളം",
+    "en": "Malayalam",
+    "zh": "马拉雅拉姆语"
+  },
+  {
+    "code": "mt",
+    "base": "mt",
+    "native": "Malti",
+    "en": "Maltese",
+    "zh": "马耳他语"
+  },
+  {
+    "code": "mr",
+    "base": "mr",
+    "native": "मराठी",
+    "en": "Marathi",
+    "zh": "马拉地语"
+  },
+  {
+    "code": "mn",
+    "base": "mn",
+    "native": "монгол",
+    "en": "Mongolian",
+    "zh": "蒙古语"
+  },
+  {
+    "code": "mi",
+    "base": "mi",
+    "native": "Māori",
+    "en": "Māori",
+    "zh": "毛利语"
+  },
+  {
+    "code": "ne",
+    "base": "ne",
+    "native": "नेपाली",
+    "en": "Nepali",
+    "zh": "尼泊尔语"
+  },
+  {
+    "code": "nn",
+    "base": "nn",
+    "native": "norsk nynorsk",
+    "en": "Norwegian Nynorsk",
+    "zh": "挪威新挪威语"
+  },
+  {
+    "code": "oc",
+    "base": "oc",
+    "native": "occitan",
+    "en": "Occitan",
+    "zh": "奥克语"
+  },
+  {
+    "code": "ps",
+    "base": "ps",
+    "native": "پښتو",
+    "en": "Pashto",
+    "zh": "普什图语"
+  },
+  {
+    "code": "fa",
+    "base": "fa",
+    "native": "فارسی",
+    "en": "Persian",
+    "zh": "波斯语"
+  },
+  {
+    "code": "pl",
+    "base": "pl",
+    "native": "polski",
+    "en": "Polish",
+    "zh": "波兰语"
+  },
+  {
+    "code": "pa",
+    "base": "pa",
+    "native": "ਪੰਜਾਬੀ",
+    "en": "Punjabi",
+    "zh": "旁遮普语"
+  },
+  {
+    "code": "ro",
+    "base": "ro",
+    "native": "română",
+    "en": "Romanian",
+    "zh": "罗马尼亚语"
+  },
+  {
+    "code": "ru",
+    "base": "ru",
+    "native": "русский",
+    "en": "Russian",
+    "zh": "俄语"
+  },
+  {
+    "code": "sa",
+    "base": "sa",
+    "native": "संस्कृत भाषा",
+    "en": "Sanskrit",
+    "zh": "梵语"
+  },
+  {
+    "code": "sr",
+    "base": "sr",
+    "native": "српски",
+    "en": "Serbian",
+    "zh": "塞尔维亚语"
+  },
+  {
+    "code": "sn",
+    "base": "sn",
+    "native": "chiShona",
+    "en": "Shona",
+    "zh": "绍纳语"
+  },
+  {
+    "code": "sd",
+    "base": "sd",
+    "native": "سنڌي",
+    "en": "Sindhi",
+    "zh": "信德语"
+  },
+  {
+    "code": "si",
+    "base": "si",
+    "native": "සිංහල",
+    "en": "Sinhala",
+    "zh": "僧伽罗语"
+  },
+  {
+    "code": "sk",
+    "base": "sk",
+    "native": "slovenčina",
+    "en": "Slovak",
+    "zh": "斯洛伐克语"
+  },
+  {
+    "code": "sl",
+    "base": "sl",
+    "native": "slovenščina",
+    "en": "Slovenian",
+    "zh": "斯洛文尼亚语"
+  },
+  {
+    "code": "so",
+    "base": "so",
+    "native": "Soomaali",
+    "en": "Somali",
+    "zh": "索马里语"
+  },
+  {
+    "code": "su",
+    "base": "su",
+    "native": "Basa Sunda",
+    "en": "Sundanese",
+    "zh": "巽他语"
+  },
+  {
+    "code": "sw",
+    "base": "sw",
+    "native": "Kiswahili",
+    "en": "Swahili",
+    "zh": "斯瓦希里语"
+  },
+  {
+    "code": "sv",
+    "base": "sv",
+    "native": "svenska",
+    "en": "Swedish",
+    "zh": "瑞典语"
+  },
+  {
+    "code": "tl",
+    "base": "tl",
+    "native": "Tagalog",
+    "en": "Tagalog",
+    "zh": "塔加洛语"
+  },
+  {
+    "code": "tg",
+    "base": "tg",
+    "native": "тоҷикӣ",
+    "en": "Tajik",
+    "zh": "塔吉克语"
+  },
+  {
+    "code": "ta",
+    "base": "ta",
+    "native": "தமிழ்",
+    "en": "Tamil",
+    "zh": "泰米尔语"
+  },
+  {
+    "code": "tt",
+    "base": "tt",
+    "native": "татар",
+    "en": "Tatar",
+    "zh": "鞑靼语"
+  },
+  {
+    "code": "te",
+    "base": "te",
+    "native": "తెలుగు",
+    "en": "Telugu",
+    "zh": "泰卢固语"
+  },
+  {
+    "code": "th",
+    "base": "th",
+    "native": "ไทย",
+    "en": "Thai",
+    "zh": "泰语"
+  },
+  {
+    "code": "bo",
+    "base": "bo",
+    "native": "བོད་སྐད་",
+    "en": "Tibetan",
+    "zh": "藏语"
+  },
+  {
+    "code": "tr",
+    "base": "tr",
+    "native": "Türkçe",
+    "en": "Turkish",
+    "zh": "土耳其语"
+  },
+  {
+    "code": "tk",
+    "base": "tk",
+    "native": "türkmen dili",
+    "en": "Turkmen",
+    "zh": "土库曼语"
+  },
+  {
+    "code": "uk",
+    "base": "uk",
+    "native": "українська",
+    "en": "Ukrainian",
+    "zh": "乌克兰语"
+  },
+  {
+    "code": "ur",
+    "base": "ur",
+    "native": "اردو",
+    "en": "Urdu",
+    "zh": "乌尔都语"
+  },
+  {
+    "code": "uz",
+    "base": "uz",
+    "native": "o'zbek",
+    "en": "Uzbek",
+    "zh": "乌兹别克语"
+  },
+  {
+    "code": "vi",
+    "base": "vi",
+    "native": "Tiếng Việt",
+    "en": "Vietnamese",
+    "zh": "越南语"
+  },
+  {
+    "code": "cy",
+    "base": "cy",
+    "native": "Cymraeg",
+    "en": "Welsh",
+    "zh": "威尔士语"
+  },
+  {
+    "code": "yi",
+    "base": "yi",
+    "native": "ייִדיש",
+    "en": "Yiddish",
+    "zh": "意第绪语"
+  },
+  {
+    "code": "yo",
+    "base": "yo",
+    "native": "Èdè Yorùbá",
+    "en": "Yoruba",
+    "zh": "约鲁巴语"
+  }
+]

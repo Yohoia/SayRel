@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -111,95 +112,154 @@ func translationTargetsLabel(codes []string) string {
 	return strings.Join(names, ", ")
 }
 
-func (a *App) languagePicker(c *ui.Context, p palette) {
-	open := a.languageDialog != ""
-	title := "界面语言"
-	if a.languageDialog == "translation" {
-		title = "翻译目标"
+func (a *App) interfaceLanguage(c *ui.Context, p palette) {
+	choices := []languageChoice{{Code: "en", Native: "English", English: "English", Chinese: "英语"}}
+	for _, choice := range languageChoices {
+		if choice.Code == "zh-CN" {
+			choices = append(choices, choice)
+		}
 	}
+	if code, changed, _ := languageDropdown(c, p, "interface-language", "界面语言", a.settings.Language, choices, 200, false, nil); changed {
+		a.settings.Language = code
+		_ = a.commitSettings()
+	}
+}
+
+func (a *App) languagePicker(c *ui.Context, p palette) {
+	open := a.languageDialog == "translation" || a.languageDialog == "variants"
+	title, description := "翻译目标", "在翻译模式中最多选择3种目标语言进行听写。"
 	if a.languageDialog == "variants" {
 		title = "语言变体"
+		description = "选择您在听写中使用的每种语言的首选变体（例如，美国英语或英国英语），以确保使用 SayRel 时获得最佳体验。"
 	}
-	smallDialog(c, p, &open, title, 480, func() {
-		switch a.languageDialog {
-		case "interface":
-			for _, l := range []languageOption{{"zh-CN", "简体中文"}, {"en", "English"}} {
-				if pillButton(c, p, "interface-"+l.code, l.label, a.settings.Language == l.code).Clicked() {
-					a.settings.Language = l.code
-					if a.onChange != nil {
-						_ = a.commitSettings()
-					}
-					a.languageDialog = ""
-				}
-			}
-		case "translation":
-			hubText(c, "在翻译模式中最多选择3种目标语言进行听写。").FontSize(14).FixedLineHeight(20).TextColor(p.textSecondary).Wrap()
-			ui.Grid(c).Columns(3).Gap(8).Children(func() {
-				for _, l := range translationLanguages {
-					selected := false
-					for _, v := range a.settings.TranslationTargets {
-						selected = selected || v == l.code
-					}
-					if pillButton(c, p, "target-"+l.code, l.label, selected).Disabled(!selected && len(a.settings.TranslationTargets) >= 3).Clicked() {
-						if selected {
-							if len(a.settings.TranslationTargets) > 1 {
-								values := []string{}
-								for _, v := range a.settings.TranslationTargets {
-									if v != l.code {
-										values = append(values, v)
-									}
-								}
-								a.settings.TranslationTargets = values
-							}
-						} else {
-							a.settings.TranslationTargets = append(a.settings.TranslationTargets, l.code)
-						}
-						if a.onChange != nil {
-							_ = a.commitSettings()
-						}
-					}
+	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
+		backdrop.Background(p.scrim)
+		panel.Column().Width(448).MaxWidthPercent(90).MaxHeightPercent(90).Padding(24).Radius(12).Background(p.backgroundTopLayer).Gap(16)
+		panel.Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				hubText(c, title).Grow(1).Basis(0).FontSize(18).FixedLineHeight(28).FontWeight(590).TextColor(p.textPrimary)
+				if compactIcon(c, p, "close-language-settings", "关闭语言设置", "close").Size(26, 26).Clicked() {
+					open = false
 				}
 			})
-		case "variants":
-			for _, group := range []struct {
-				name  string
-				codes []string
-			}{{"English", []string{"en-US", "en-GB", "en-AU", "en-CA"}}, {"中文", []string{"zh-CN", "zh-HK", "zh-TW"}}, {"Español", []string{"es-MX", "es-ES", "es-US"}}, {"Français", []string{"fr-FR", "fr-CA"}}, {"Português", []string{"pt-PT", "pt-BR"}}} {
-				row(c, p, group.name, "", func() {
-					value := group.codes[0]
-					for _, v := range a.settings.PreferredLanguages {
-						for _, code := range group.codes {
-							if v == code {
-								value = v
-							}
-						}
-					}
-					pillButton(c, p, "variant-"+group.name, value, false).Menu(func(m *ui.Menu) {
-						for _, code := range group.codes {
-							if m.Item(localized(c, code)).Checked(value == code).Chosen() {
-								values := []string{}
-								for _, v := range a.settings.PreferredLanguages {
-									if !strings.HasPrefix(v, strings.Split(code, "-")[0]) {
-										values = append(values, v)
-									}
-								}
-								a.settings.PreferredLanguages = append(values, code)
-								if a.onChange != nil {
-									_ = a.commitSettings()
-								}
-							}
-						}
-					})
-				})
+			hubText(c, description).FontSize(14).FixedLineHeight(22).TextColor(p.textSecondary).Wrap()
+			if a.languageDialog == "translation" {
+				a.translationTargetPicker(c, p)
+			} else {
+				scroll(c.Key("variant-list")).Shrink(1).Children(func() { ui.Column(c).Gap(24).Children(func() { a.languageVariantsPicker(c, p) }) })
 			}
-		}
-		ui.Row(c).Justify(ui.End).Children(func() {
-			if pillButton(c, p, "language-done", "完成", true).Clicked() {
-				a.languageDialog = ""
+			if a.settingsError != "" {
+				hubText(c, a.settingsError).FontSize(13).TextColor(c.Theme().Danger).Wrap()
 			}
 		})
 	})
 	if !open {
 		a.languageDialog = ""
+		a.addingTranslationTarget = false
+	}
+}
+
+type translationLanguageDrag struct{ Code string }
+
+// Kt/pn: selected rows, removal/reordering, then a searchable add dropdown.
+func (a *App) translationTargetPicker(c *ui.Context, p palette) {
+	ui.Column(c).FillWidth().Radius(12).Border(1, p.borderThin).Children(func() {
+		for i, code := range slices.Clone(a.settings.TranslationTargets) {
+			row := ui.Row(c.Key("target-"+code)).Height(40).Padding(4, 4, 4, 16).Gap(8).AlignItems(ui.Center).Drag(translationLanguageDrag{code})
+			if i > 0 {
+				row.BorderWidth(1, 0, 0, 0).BorderColor(p.borderThin)
+			}
+			if row.Hovered() {
+				row.Background(p.fillHover)
+			}
+			row.Children(func() {
+				ui.Icon(c, languageDragIcon).Size(12, 12).TextColor(p.textTertiary)
+				hubText(c, languageLabel(c, code)).Grow(1).Basis(0).FontSize(14).FixedLineHeight(22).TextColor(p.textSecondary).SingleLine()
+				if len(a.settings.TranslationTargets) > 1 {
+					if compactIcon(c, p, "remove-target-"+code, "删除 "+languageLabel(c, code), "trash").Size(28, 28).Opacity(boolOpacity(row.Hovered())).Disabled(!row.Hovered()).Clicked() {
+						a.removeTranslationTarget(code)
+					}
+				}
+			})
+			if item, ok := ui.Drop[translationLanguageDrag](row); ok {
+				a.reorderTranslationTarget(item.Code, code)
+			}
+		}
+		if !a.addingTranslationTarget {
+			b := ui.ButtonBase(c.Key("add-translation-target")).FillWidth().MinHeight(40).Padding(8, 16).Justify(ui.Start).BorderWidth(1, 0, 0, 0).BorderColor(p.borderThin).Label(localized(c, "添加另一种语言"))
+			b.Disabled(len(a.settings.TranslationTargets) >= 3)
+			if b.Hovered() {
+				b.Background(p.fillHover)
+			}
+			color := p.textPrimary
+			if len(a.settings.TranslationTargets) >= 3 {
+				color = p.textTertiary
+			}
+			b.Children(func() { hubText(c, "添加另一种语言").FontSize(14).FixedLineHeight(22).TextColor(color) })
+			if b.Clicked() {
+				a.addingTranslationTarget = true
+			}
+		}
+	})
+	if a.addingTranslationTarget && len(a.settings.TranslationTargets) < 3 {
+		if code, changed, open := languageDropdown(c, p, "translation-target-search", "翻译目标", "", languageChoices, 400, true, a.settings.TranslationTargets); changed {
+			if slices.Contains(a.settings.TranslationTargets, code) {
+				a.removeTranslationTarget(code)
+			} else {
+				a.settings.TranslationTargets = append(a.settings.TranslationTargets, code)
+				_ = a.commitSettings()
+			}
+			a.addingTranslationTarget = false
+		} else if !open {
+			a.addingTranslationTarget = false
+		}
+	}
+}
+
+func (a *App) removeTranslationTarget(code string) {
+	if len(a.settings.TranslationTargets) <= 1 {
+		return
+	}
+	a.settings.TranslationTargets = slices.DeleteFunc(slices.Clone(a.settings.TranslationTargets), func(value string) bool { return value == code })
+	_ = a.commitSettings()
+}
+func (a *App) reorderTranslationTarget(from, to string) {
+	values := slices.Clone(a.settings.TranslationTargets)
+	i, j := slices.Index(values, from), slices.Index(values, to)
+	if i < 0 || j < 0 || i == j {
+		return
+	}
+	values = slices.Delete(values, i, i+1)
+	values = slices.Insert(values, j, from)
+	a.settings.TranslationTargets = values
+	_ = a.commitSettings()
+}
+
+// Kx1/O6: the variants modal contains five inline dropdowns.
+func (a *App) languageVariantsPicker(c *ui.Context, p palette) {
+	for _, group := range []struct{ name, base string }{{"英语", "en"}, {"中文", "zh"}, {"西班牙语", "es"}, {"法语", "fr"}, {"葡萄牙语", "pt"}} {
+		var options []languageOption
+		for _, choice := range rawLanguageChoices {
+			if choice.Base == group.base {
+				options = append(options, languageOption{choice.Code, languageLabel(c, choice.Code)})
+			}
+		}
+		if len(options) == 0 {
+			continue
+		}
+		value := options[0].code
+		for _, code := range a.settings.PreferredLanguages {
+			if strings.Split(code, "-")[0] == group.base {
+				value = code
+			}
+		}
+		ui.Row(c).Padding(12, 16).Radius(8).Border(1, p.borderThin).Gap(16).AlignItems(ui.Center).Children(func() {
+			hubText(c, group.name).Grow(1).Basis(0).FontSize(14).FixedLineHeight(16).TextColor(p.textTertiary)
+			if code, changed := settingDropdown(c, p, "variant-"+group.base, group.name, value, options); changed {
+				values := slices.DeleteFunc(slices.Clone(a.settings.PreferredLanguages), func(value string) bool { return strings.Split(value, "-")[0] == group.base })
+				a.settings.PreferredLanguages = append(values, code)
+				_ = a.commitSettings()
+			}
+		})
 	}
 }

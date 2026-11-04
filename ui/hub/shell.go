@@ -45,6 +45,7 @@ func (a *App) sidebar(c *ui.Context, p palette) {
 			})
 			ui.Column(c).Gap(navListGap).Children(func() {
 				a.navItem(c, p, RouteHome, "首页", referenceIcons["home"])
+				a.navItem(c, p, RouteProviders, "服务商", referenceIcons["sparkle"])
 				a.navItem(c, p, RouteHistory, "历史记录", referenceIcons["history"])
 				a.navItem(c, p, RouteDictionary, "词典", referenceIcons["dictionary"])
 			})
@@ -113,13 +114,15 @@ func (a *App) main(c *ui.Context, p palette) {
 			ui.Column(c).Grow(1).Padding(contentPadTop, contentPadX, 16, contentPadX).Children(func() {
 				if a.route == RouteHistory {
 					a.historyPage(c, p)
+				} else if a.route == RouteProviders {
+					scroll(c.Key("providers-list")).TrackScroll(&a.pageScroll).Grow(1).Children(func() { a.providersPage(c, p) })
 				} else {
 					a.dictionaryPage(c, p)
 				}
 			})
 			return
 		}
-		ui.Scroll(c).TrackScroll(&a.pageScroll).Grow(1).Children(func() {
+		scroll(c).TrackScroll(&a.pageScroll).Grow(1).Children(func() {
 			ui.Column(c).Padding(contentPadTop, contentPadX, 16, contentPadX).Gap(24).Children(func() {
 				switch a.route {
 				case RouteHistory:
@@ -160,7 +163,7 @@ func (a *App) versionFooter(c *ui.Context, p palette) {
 		footer := ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).AlignItems(ui.End).
 			Padding(0, 0, 14, 0).Gap(4).Background(p.backgroundMain)
 		footer.Children(func() {
-			hubText(c, "版本 v"+a.version).FontSize(12).FixedLineHeight(18).FontWeight(400).
+			hubText(c, localized(c, "版本")+" v"+a.version).FontSize(12).FixedLineHeight(18).FontWeight(400).
 				TextColor(p.textTertiary)
 			button := ui.ButtonBase(c.Key("home-check-updates")).Padding(0).
 				Background(ui.RGBA(0, 0, 0, 0)).Label(localized(c, "检查更新"))

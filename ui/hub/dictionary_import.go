@@ -121,7 +121,7 @@ func (a *App) dictionaryImport(c *ui.Context, p palette) {
 	_, height := c.Size()
 	smallDialog(c, p, &a.importDialog, "添加到词典", 448, func() {
 		hubText(c, fmt.Sprintf("%d 个有效单词在 %s 中找到", len(a.importWords), a.importName)).FontSize(14).FixedLineHeight(16).TextColor(p.textSecondary).Wrap()
-		ui.Scroll(c.Key("dictionary-import-preview")).Height(min(320, height-240, float32((len(a.importWords)+2)/3)*40)).Children(func() {
+		scroll(c.Key("dictionary-import-preview")).Height(min(320, height-240, float32((len(a.importWords)+2)/3)*40)).Children(func() {
 			ui.Grid(c).Columns(3).Gap(6).Children(func() {
 				for _, word := range a.importWords {
 					hubText(c, word).Padding(8).FontSize(14).FixedLineHeight(16).TextColor(p.textPrimary).MaxLines(1).Tooltip(localized(c, word))

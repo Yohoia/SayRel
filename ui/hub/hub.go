@@ -1,9 +1,6 @@
 // Package hub renders SayRel's main window as a replica of the Typeless
-// 2.10.0 hub: a sidebar card with Home, History and Dictionary, a bottom
-// row of icon buttons, and a settings modal holding Account, Settings,
-// Personalization, About and Help. Sizes, colors and structure come from
-// the shipped Typeless renderer (see tokens.go); SayRel-only features such
-// as Providers live inside the settings modal.
+// 2.10.0 hub, with the requested Providers page below Home. Settings,
+// Personalization, About and Help use the original settings modal.
 package hub
 
 import (
@@ -15,18 +12,20 @@ import (
 	"github.com/yohoia/mygo-sayrel/internal/providers"
 )
 
-// Route is a sidebar page. Typeless's hub has exactly three
-// (DgIickWL.mjs:372-378 gS): /dashboard, /history, /dictionary.
+// Route is a sidebar page. Providers is the requested addition to the
+// three original Typeless pages (DgIickWL.mjs:372-378 gS).
 type Route = string
 
 const (
 	RouteHome       Route = "home"
+	RouteProviders  Route = "providers"
 	RouteHistory    Route = "history"
 	RouteDictionary Route = "dictionary"
 )
 
 // Menu is a section of the settings modal. Typeless's enum (js/CIShNn6_.js)
-// is settings/account/about/personal/help; SayRel adds providers.
+// is settings/account/about/personal/help. MenuProviders is a legacy
+// navigation alias redirected to RouteProviders, never a modal section.
 type Menu = string
 
 const (
@@ -139,6 +138,7 @@ type App struct {
 	confirmation            confirmation
 	micDialog               bool
 	languageDialog          string
+	addingTranslationTarget bool
 	shortcutTarget          string
 	pageScroll              ui.ScrollState
 	modalScroll             ui.ScrollState
@@ -262,6 +262,10 @@ func (a *App) SetRoute(route Route) {
 
 // OpenMenu opens the settings modal on a section, like openSettingsHub.
 func (a *App) OpenMenu(menu Menu) {
+	if menu == MenuProviders {
+		a.SetRoute(RouteProviders)
+		return
+	}
 	a.closeModal()
 	a.menu = menu
 	a.modalScroll = ui.ScrollState{}
@@ -305,7 +309,7 @@ func (a *App) Hide() {
 
 // OpenProviders takes setup alerts to the missing service's tab.
 func (a *App) OpenProviders(service string) {
-	a.OpenMenu(MenuProviders)
+	a.SetRoute(RouteProviders)
 	a.providerTab = 0
 	if service == "refinement" {
 		a.providerTab = 1

@@ -96,7 +96,7 @@ func (a *App) dictionaryPage(c *ui.Context, p palette) {
 			})
 			return
 		}
-		ui.Scroll(c.Key("dictionary-list")).Grow(1).Children(func() {
+		scroll(c.Key("dictionary-list")).Grow(1).Children(func() {
 			ui.Grid(c).Columns(3).GapX(6).GapY(12).Children(func() {
 				for _, word := range visible {
 					a.dictionaryWord(c, p, word)

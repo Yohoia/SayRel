@@ -60,7 +60,7 @@ func Theme(dark bool) *ui.Theme {
 		t.Success = ui.Hex("#00957C")
 		t.Selection = ui.RGBA(79, 123, 255, 0.35)
 		t.Focus = accentDark
-		t.Scrollbar = ui.RGBA(242, 241, 240, 0.35)
+		t.Scrollbar = ui.Transparent
 		t.Radius = 8
 		t.FontSize = 14
 	} else {
@@ -80,7 +80,7 @@ func Theme(dark bool) *ui.Theme {
 		t.Success = ui.Hex("#008770")
 		t.Selection = ui.RGBA(31, 93, 242, 0.20)
 		t.Focus = accentLight
-		t.Scrollbar = ui.RGBA(17, 17, 17, 0.32)
+		t.Scrollbar = ui.Transparent
 		t.Radius = 8
 		t.FontSize = 14
 	}

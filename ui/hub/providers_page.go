@@ -47,10 +47,10 @@ func providerButton(c *ui.Context, key, label string, primary bool) ui.Element {
 	return b
 }
 
-func (a *App) providersSection(c *ui.Context, p palette) {
+func (a *App) providersPage(c *ui.Context, p palette) {
 	width, _ := c.Size()
 	// Two wider cards preserve the provider identity; narrow windows use one.
-	contentWidth := min(modalWidth, width-80) - modalMenuWidth - 2*modalBodyPadX
+	contentWidth := max(contentMinWidth, width-sidebarWidth) - 2*contentPadX
 	columns := 1
 	if contentWidth >= 2*280+12 {
 		columns = 2
@@ -59,7 +59,7 @@ func (a *App) providersSection(c *ui.Context, p palette) {
 		if len(a.unavailableProviders) > 0 {
 			hubText(c, "部分凭据无法解锁。请解锁钥匙串并重新启动应用，或重新输入标记服务商的凭据。").FontSize(14).FixedLineHeight(20).TextColor(c.Theme().Danger).Wrap()
 		}
-		hubText(c, "服务商").FontSize(24).FixedLineHeight(32).FontWeight(500).TextColor(p.textPrimary)
+		pageHeading(c, p, "服务商", nil)
 		ui.Row(c).Gap(24).Children(func() {
 			for i, label := range []string{"语音转写", "文本润色"} {
 				b := ui.ButtonBase(c.Key("provider-tab-"+label)).Padding(9, 0, 12, 0).Label(localized(c, label))
@@ -69,6 +69,7 @@ func (a *App) providersSection(c *ui.Context, p palette) {
 				b.Children(func() { hubText(c, label).FontSize(14).FixedLineHeight(20).TextColor(p.textPrimary) })
 				if b.Clicked() {
 					a.providerTab = i
+					a.pageScroll.Y = 0
 				}
 			}
 		})
@@ -124,7 +125,7 @@ func (a *App) providersSection(c *ui.Context, p palette) {
 						if slices.Contains(a.unavailableProviders, profile.ID) {
 							label = "重新输入凭据"
 						} else if current {
-							label = "使用中 · " + selection.Model
+							label = strings.ReplaceAll(localized(c, "使用中 · {{model}}"), "{{model}}", selection.Model)
 						} else if saved && providers.ProviderConfigurationIssue(profile) == "" {
 							label = "已配置"
 						} else if saved && !profile.Enabled {
@@ -214,7 +215,7 @@ func (a *App) providerEditor(c *ui.Context, p palette) {
 		panel.Column().Width(700).MaxWidthPercent(90).Height(650).MaxHeightPercent(90).Padding(24).Radius(12).Background(p.backgroundTopLayer).Gap(20)
 		panel.Children(func() {
 			hubText(c, "配置服务商").FontSize(22).FixedLineHeight(28).FontWeight(500).TextColor(p.textPrimary)
-			ui.Scroll(c.Key("provider-editor-" + draft.ID)).Grow(1).Children(func() {
+			scroll(c.Key("provider-editor-" + draft.ID)).Grow(1).Children(func() {
 				ui.Column(c).Padding(0, 8, 4, 0).Gap(18).Children(func() {
 					ui.Row(c).Gap(10).Children(func() {
 						if logo := allProviderLogos[draft.PresetID]; logo != nil {

@@ -65,7 +65,7 @@ func (a *AnswerView) card(c *ui.Context, p palette) ui.Element {
 				a.close()
 			}
 		})
-		ui.Scroll(c.Key("answer-content")).Shrink(1).Children(func() {
+		scroll(c.Key("answer-content")).Shrink(1).Children(func() {
 			ui.Column(c).Gap(16).Children(func() {
 
 				if a.payload.UserPrompt != "" {

@@ -13,11 +13,9 @@ type menuEntry struct {
 	icon  string
 }
 
-// modalMenu is lf1's list in Typeless order, with SayRel's Providers
-// placed after Settings.
+// modalMenu keeps Typeless's non-account sections. Providers is a page.
 var modalMenu = []menuEntry{
 	{MenuSettings, "设置", "settings"},
-	{MenuProviders, "服务商", "sparkle"},
 	{MenuPersonal, "个性化", "personal"},
 	{MenuAbout, "关于", "shield"},
 	{MenuHelp, "帮助", "help"},
@@ -36,7 +34,7 @@ func (a *App) settingsModal(c *ui.Context, p palette) {
 		panel.Children(func() {
 			ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 				a.modalMenu(c, p)
-				ui.Scroll(c.Key("modal-body-" + a.menu)).TrackScroll(&a.modalScroll).Grow(1).Children(func() {
+				scroll(c.Key("modal-body-" + a.menu)).TrackScroll(&a.modalScroll).Grow(1).Children(func() {
 					ui.Column(c).Padding(modalBodyPadY, modalBodyPadX).Children(func() {
 						a.modalSection(c, p)
 					})
@@ -64,6 +62,7 @@ func (a *App) settingsModal(c *ui.Context, p palette) {
 func (a *App) closeModal() {
 	a.micDialog = false
 	a.languageDialog = ""
+	a.addingTranslationTarget = false
 	if a.micTesting {
 		a.toggleMicTest()
 	}
@@ -104,8 +103,6 @@ func (a *App) modalSection(c *ui.Context, p palette) {
 	switch a.menu {
 	case MenuSettings:
 		a.settingsSection(c, p)
-	case MenuProviders:
-		a.providersSection(c, p)
 	case MenuAbout:
 		a.aboutSection(c, p)
 	case MenuAccount:
@@ -179,15 +176,7 @@ func (a *App) settingsSection(c *ui.Context, p palette) {
 			a.shortcutSetting(c, p, "ask", "随便问", "按下开始和停止随便提问。", a.settings.AskAnythingShortcut)
 		})
 		group(c, p, "language", "语言", func() {
-			row(c, p, "界面语言", "选择用户界面使用的语言。", func() {
-				label := "简体中文"
-				if a.settings.Language == "en" {
-					label = "English"
-				}
-				if pillButton(c, p, "interface-language", label, false).Clicked() {
-					a.languageDialog = "interface"
-				}
-			})
+			row(c, p, "界面语言", "选择用户界面使用的语言。", func() { a.interfaceLanguage(c, p) })
 			row(c, p, "翻译目标", "在翻译模式中最多选择3种目标语言进行听写。", func() {
 				label := translationTargetsLabel(a.settings.TranslationTargets)
 				if pillButton(c, p, "translation-targets", label, false).Clicked() {
@@ -219,24 +208,17 @@ func (a *App) settingsSection(c *ui.Context, p palette) {
 		})
 		group(c, p, "system", "常规", func() {
 			row(c, p, "外观", "选择明亮模式或黑暗模式。", func() {
-				values := []string{AppearanceSystem, AppearanceLight, AppearanceDark}
-				labels := []string{"系统", "明亮", "黑暗"}
-				index := 0
-				for i, v := range values {
-					if a.settings.Appearance == v {
-						index = i
-					}
+
+				options := []languageOption{{AppearanceSystem, "系统"}, {AppearanceLight, "明亮"}, {AppearanceDark, "黑暗"}}
+				current := a.settings.Appearance
+				if current != AppearanceDark && current != AppearanceLight {
+					current = AppearanceSystem
 				}
-				pillButton(c, p, "appearance-picker", labels[index], false).Width(160).Menu(func(m *ui.Menu) {
-					for i, label := range labels {
-						if m.Item(localized(c, label)).Checked(i == index).Chosen() {
-							a.settings.Appearance = values[i]
-							if a.onChange != nil {
-								_ = a.commitSettings()
-							}
-						}
-					}
-				})
+				if value, changed := settingDropdown(c, p, "appearance-picker", "外观", current, options); changed {
+					a.settings.Appearance = value
+					_ = a.commitSettings()
+				}
+
 			})
 			a.switchRow(c, p, "login", "登录时启动应用", "当您的计算机启动时自动打开SayRel。", &a.settings.LaunchAtLogin, &changed)
 			a.switchRow(c, p, "dock", "在Dock中显示应用", "在您的Mac Dock中显示SayRel以便快速访问。", &a.settings.ShowInDock, &changed)

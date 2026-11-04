@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -483,8 +484,11 @@ func main() {
 			next.TranslationShortcut.Accelerator = v.TranslationShortcut
 			next.AskAnythingShortcut.Accelerator = v.AskAnythingShortcut
 			next.Language = v.Language
-			next.TranslationTargetLanguages = v.TranslationTargets
-			next.TranslationTargetLanguages, next.TranslationTargetLanguage = settings.NormalizeTranslationTargets(v.TranslationTargets, next.TranslationTargetLanguage)
+			target := next.TranslationTargetLanguage
+			if !slices.Equal(next.TranslationTargetLanguages, v.TranslationTargets) {
+				target = ""
+			}
+			next.TranslationTargetLanguages, next.TranslationTargetLanguage = settings.NormalizeTranslationTargets(v.TranslationTargets, target)
 			next.PreferredLanguages = v.PreferredLanguages
 			next.PlaySoundOnRecord = v.PlaySoundOnRecord
 			next.ShowInDock = v.ShowInDock
