@@ -45,6 +45,16 @@ func TestAudioDevicesJSON(t *testing.T) {
 	t.Logf("audio devices = %s", json)
 }
 
+func TestKeychainGetMissing(t *testing.T) {
+	got, err := KeychainGet("com.sayrel.app.test", "missing-account")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "" {
+		t.Fatalf("unexpected keychain value: %q", got)
+	}
+}
+
 func TestDeviceIsLidOpen(t *testing.T) {
 	got := DeviceIsLidOpen()
 	t.Logf("lid open = %v", got)

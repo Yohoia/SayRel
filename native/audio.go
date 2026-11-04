@@ -12,16 +12,19 @@ var audioOnce sync.Once
 var audioErr error
 
 var (
-	audioStartC func(deviceID string, cb uintptr) int32
-	audioStopC  func() int32
-	audioLevelC func() float32
+	audioStartC             func(deviceID string, cb uintptr) int32
+	audioStopC              func() int32
+	audioLevelC             func() float32
+	audioBandC              func() float32
+	audioPermissionStatusC  func() int32
+	audioRequestPermissionC func() int32
 )
 
 var (
-	audioMu      sync.Mutex
+	audioMu       sync.Mutex
 	audioCallback uintptr
-	audioOnPCM   func(data []int16, level float32)
-	audioStarted bool
+	audioOnPCM    func(data []int16, level float32)
+	audioStarted  bool
 )
 
 func loadAudio() error {
@@ -38,6 +41,9 @@ func loadAudio() error {
 			{"audioStart", &audioStartC},
 			{"audioStop", &audioStopC},
 			{"audioLevel", &audioLevelC},
+			{"audioBand", &audioBandC},
+			{"audioPermissionStatus", &audioPermissionStatusC},
+			{"audioRequestPermission", &audioRequestPermissionC},
 		} {
 			if err := l.sym(bind.fn, bind.name); err != nil {
 				audioErr = err
@@ -94,6 +100,36 @@ func AudioLevel() float32 {
 		return 0
 	}
 	return audioLevelC()
+}
+
+// AudioBand returns the smoothed AnalyserNode-equivalent byte average (0..255)
+// over FFT bins 14..140. The floating-bar waveform derives its input from it.
+func AudioBand() float32 {
+	if loadAudio() != nil {
+		return 0
+	}
+	return audioBandC()
+}
+
+// AudioPermissionStatus returns the macOS microphone authorization status as
+// the original permission:check('microphone') does: 0 not-determined,
+// 1 granted, 2 denied/restricted.
+func AudioPermissionStatus() int32 {
+	if loadAudio() != nil {
+		return 2
+	}
+	return audioPermissionStatusC()
+}
+
+// AudioRequestPermission mirrors requestPermission('microphone'): it returns
+// the current grant immediately when the status is already granted or denied,
+// and otherwise asks macOS for microphone access once and waits for the
+// user's answer (1 granted, 2 denied).
+func AudioRequestPermission() int32 {
+	if loadAudio() != nil {
+		return 2
+	}
+	return audioRequestPermissionC()
 }
 
 func dispatchAudio(data *int16, frames int32, level float32) {

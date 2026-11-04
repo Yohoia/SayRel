@@ -41,10 +41,10 @@ build() {
 
 helpers=("$@")
 if [ ${#helpers[@]} -eq 0 ]; then
-  helpers=(InputHelper KeyboardHelper ContextHelper UtilHelper AudioHelper)
+  helpers=(InputHelper KeyboardHelper ContextHelper UtilHelper AudioHelper KeychainHelper)
 fi
 for helper in "${helpers[@]}"; do
-  case "$helper" in InputHelper|KeyboardHelper|ContextHelper|UtilHelper|AudioHelper) ;;
+  case "$helper" in InputHelper|KeyboardHelper|ContextHelper|UtilHelper|AudioHelper|KeychainHelper) ;;
     *) echo "Unknown helper: $helper" >&2; exit 1 ;;
   esac
   build "$helper"

@@ -31,3 +31,22 @@ the upstream files here for easy diffing.
   press. The tap now uses the input node's hardware format and an
   `AVAudioConverter` produces 16 kHz mono Int16, re-chunked to 2048 frames.
   Returns -2 when the input has no usable format (no device / no access).
+
+## 2026-11-04 — M3 FFT waveform
+
+- `AudioHelper.swift`: added `audioBand()` and an Accelerate-based FFT so the
+  floating-bar waveform is driven like the original renderer's
+  `AnalyserNode` instead of the RMS level. On every hardware-rate tap buffer
+  the helper accumulates a non-overlapping 2048-sample window, applies a
+  Blackman window, runs `vDSP_fft_zrip`, normalises the magnitude so a
+  full-scale sine is 0 dBFS, maps bins 14..140 to AnalyserNode byte frequency
+  data (min/max decibels -100/-30), averages them, and smooths the result with
+  `smoothingTimeConstant = 0.7` (`1 - exp(-fftSize / (0.7 * hardwareRate))`).
+  The accumulated window and smoothed band reset on `audioStart`/`audioStop`.
+
+## 2026-11-04 — M4 keychain
+
+- `KeychainHelper.swift`: new helper. `keychainSet`, `keychainGet` and
+  `keychainDelete` store generic passwords in the macOS keychain for a
+  `service` + `account` pair. It replaces Electron `safeStorage` for
+  persisting provider API credentials.

@@ -39,6 +39,11 @@ func loadInput() error {
 	return inputErr
 }
 
+// InputAvailable reports whether the InputHelper dylib loaded successfully.
+func InputAvailable() bool {
+	return loadInput() == nil
+}
+
 // InsertText pastes plain text into the focused element.
 // Zero means the paste shortcut was dispatched; the caller verifies the target.
 func InsertText(text string) int32 {
