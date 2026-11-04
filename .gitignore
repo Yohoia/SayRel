@@ -4,3 +4,6 @@
 /resources/darwin/lib/
 mygo_windows_*.syso
 .DS_Store
+
+# Third-party reference material (Typeless app bundle and extracted sources)
+/Typeless/
