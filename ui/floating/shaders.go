@@ -89,8 +89,10 @@ func Fragment(dst vec4, pos vec2) vec4 {
   peak := 95.0-v*75.0
   ridge := (u*u*u*100.0+3.0*u*u*t*100.0+3.0*u*t*t*peak+t*t*t*peak)/100.0
   // Gaussian edge falloff adapts the source's blur(7px).
-  edge := max((ridge-q.y)*Size.y,0.0)
-  a = exp(-edge*edge/98.0)
+  edge := (q.y-ridge)*Size.y
+  // Approximate the Gaussian-blurred SVG mask, including the source's
+  // 60%-to-100% mirrored gradient rather than a solid color below it.
+  a = (1.0/(1.0+exp(-edge/4.95)))*(0.6+0.4*clamp(2.0*min(q.x,1.0-q.x)+q.y-1.0,0.0,1.0))
 
  } else {
   d := vec2((pos.x-Origin.x-Size.x/2.0)/58.0,(pos.y-Origin.y+9.0)/16.0)
@@ -106,11 +108,15 @@ func drawModeGlow(p *ui.Painter, r ui.Rect, mode string, volume float32, indicat
 		color = ui.RGBA(52, 107, 255, 1)
 	}
 	flag := float32(0)
+	radius := r.H / 2
 	if indicator {
 		flag = 1
+		radius = 8
 	}
-	p.Clip(r, 8, func() {
-		modeGlow.Draw(p, r, shader.Options{Uniforms: map[string]any{"Origin": []float32{r.X, r.Y}, "Size": []float32{r.W, r.H}, "Color": color, "Volume": volume, "Indicator": flag}})
+	p.Clip(r, radius, func() {
+		// Fragment's pos is rectangle-local, not window-local. Passing r.X/Y
+		// shifted the entire glow off the visible indicator.
+		modeGlow.Draw(p, r, shader.Options{Uniforms: map[string]any{"Origin": []float32{0, 0}, "Size": []float32{r.W, r.H}, "Color": color, "Volume": volume, "Indicator": flag}})
 	})
 }
 

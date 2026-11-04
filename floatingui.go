@@ -65,18 +65,22 @@ func newFloatingUI(actions floatingActions) *floatingUI {
 	f := &floatingUI{bar: &floating.Bar{}}
 	f.actions = actions
 	f.win = mygo.NewWindow(mygo.WindowOptions{
-		Title:           "SayRel",
-		Width:           750,
-		Height:          500,
-		Panel:           true,
-		Frameless:       true,
-		Transparent:     true,
-		BackgroundColor: "#00000000",
-		DisableShadow:   true,
-		AlwaysOnTop:     true,
-		SkipTaskbar:     true,
-		Hidden:          true,
-		Content:         ui.View(f.bar.View),
+		Title:             "SayRel",
+		Width:             750,
+		Height:            500,
+		Panel:             true,
+		Frameless:         true,
+		DisableResize:     true,
+		DisableMinimize:   true,
+		DisableMaximize:   true,
+		DisableFullScreen: true,
+		Transparent:       true,
+		BackgroundColor:   "#00000000",
+		DisableShadow:     true,
+		AlwaysOnTop:       true,
+		SkipTaskbar:       true,
+		Hidden:            true,
+		Content:           ui.View(f.bar.View),
 	})
 	f.win.SetIgnoreMouseEvents(true)
 	f.win.SetVisibleOnAllWorkspaces(true)

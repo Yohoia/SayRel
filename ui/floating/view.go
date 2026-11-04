@@ -15,23 +15,24 @@ var reTranscriptNewline = regexp.MustCompile(`\s*\n\s*`)
 // the original FloatingBarApp used by the voice_transcript / voice_command
 // modes: the capsule plus the live transcript partial.
 type Bar struct {
-	Status           Status
-	Countdown        string
-	Progress         float64
-	Bars             []float32
-	Partial          string
-	Issue            *Issue
-	ActionBusy       bool
-	ActionError      string
-	ShowHoverTip     bool
-	Mode             string
-	Volume           float32
-	Shortcuts        [3]string
-	Languages        []Language
-	SelectedLanguage string
-	onLanguage       func(string) error
-	onAddLanguage    func()
-	languageOpen     bool
+	Status                              Status
+	Countdown                           string
+	Progress                            float64
+	Bars                                []float32
+	Partial                             string
+	Issue                               *Issue
+	ActionBusy                          bool
+	ActionError                         string
+	ShowHoverTip                        bool
+	Mode                                string
+	Volume                              float32
+	Shortcuts                           [3]string
+	Languages                           []Language
+	SelectedLanguage                    string
+	onLanguage                          func(string) error
+	onAddLanguage                       func()
+	languageOpen                        bool
+	translationWidth, translationOffset float32
 
 	onAction    func()
 	onDismiss   func()

@@ -75,3 +75,49 @@ func TestShortQuestionAndSelectionShareCollapsedArea(t *testing.T) {
 		t.Fatal("two short lines should both fit without expand")
 	}
 }
+
+func TestAnswerWindowCanGrowAfterShrinking(t *testing.T) {
+	v := NewAnswerView(AnswerPayload{UserPrompt: "Question", Answer: "Short answer"}, nil)
+	var height float32
+	v.SetOnHeight(func(h float32) { height = h })
+	tt := ui.NewTester(v.View, 800, 800)
+	for range 4 {
+		tt.Frame()
+	}
+	if height < 488 || height > 490 {
+		t.Fatalf("short card: height=%v", height)
+	}
+	tt.SetSize(800, int(height))
+	v.SetPayload(AnswerPayload{UserPrompt: "Question", Answer: strings.Repeat("Long answer content.\n\n", 30)})
+	for range 4 {
+		tt.Frame()
+	}
+	if height < 780 || height > 788 {
+		t.Fatalf("card stayed constrained by previous window: height=%v", height)
+	}
+}
+
+func TestAnswerReferenceScreens(t *testing.T) {
+	RegisterFonts()
+	for _, dark := range []bool{false, true} {
+		v := NewAnswerView(AnswerPayload{UserPrompt: "请根据所选文本解释这段内容，并保留原来的术语。", SelectedText: "Selected text", Answer: "## 处理结果\n\n已经完成 **重点整理**。\n\n- 保留原始术语和数字。\n- 保持原文含义。\n\n最后一段内容。"}, nil)
+		tt := ui.NewTester(v.View, 800, 800)
+		tt.SetDark(dark)
+		tt.SetLocale("zh-CN")
+		tt.Advance(time.Second)
+		tt.Frame()
+		tt.Frame()
+		mode := "light"
+		if dark {
+			mode = "dark"
+		}
+		save(t, os.Getenv("SAYREL_SHOTS"), "answer-reference-"+mode, tt)
+		if r, ok := tt.Find("处理结果"); !ok || r.H > 30 || r.H < 24 {
+			t.Fatalf("heading metrics differ from original: %+v", r)
+		}
+		tt.SetSize(480, 600)
+		tt.Frame()
+		tt.Frame()
+		save(t, os.Getenv("SAYREL_SHOTS"), "answer-narrow-"+mode, tt)
+	}
+}

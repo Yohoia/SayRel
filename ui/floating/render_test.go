@@ -39,7 +39,11 @@ func TestTypelessFloatingStates(t *testing.T) {
 			if !tt.HasText("翻译为") {
 				t.Fatal("translation indicator missing")
 			}
-			b.languageOpen = true
+			r, ok := tt.Find("英语")
+			if !ok {
+				t.Fatal("translation target missing")
+			}
+			tt.Move(r.X+r.W/2, r.Y+r.H/2)
 			tt.Frame()
 			tt.Frame()
 		}

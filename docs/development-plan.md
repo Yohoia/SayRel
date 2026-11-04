@@ -1,12 +1,13 @@
 # mygo-SayRel 开发计划
 
-- 日期：2026-11-04（Typeless 页面复刻与全量服务商接入）
+- 日期：2026-11-05（Typeless 翻译提示与回复窗口逐项对照、原生联调）
 - 来源项目：`/Users/yohoia/Desktop/Yohoia/SayRel`（Electron + React + Swift helper）
 - 目标：用 Go 和 mygo 原生 UI 重写 SayRel。原生能力层沿用现有 Swift helper（方案 A），Go 通过 purego 在运行时加载。
 - 项目路径：`/Users/yohoia/mygo-SayRel`（勿放 `~/Desktop` 下构建，见下方构建环境注意）。
 - 状态：M0–M2、M4 沿用此前完成记录；M3 已重新按 Typeless 核对并修正，M5 已接入首页、历史、词典、服务商和设置页面，继续做原版细节与实机验收。本次未重新验收 M0–M4 的真实录音链路；不能将渲染测试或协议回放视为真实厂商联调。
 - 本轮交付与验收清单：[Typeless UI 对齐记录](typeless-ui-alignment.md)，包含服务商卡片规则、悬浮条参数、测试命令和未完成项。
 - 退出：修复主窗口/隐藏答案卡拦截应用退出，接入单实例锁和原生键盘监控清理；`python3 scripts/check_quit.py` 检查真实进程退出、关闭窗口仍隐藏及清理回调，测试不加载 Swift helper。
+- 翻译/回复窗口：已用 Typeless 原始组件渲染参照，修正语言菜单、SVG 图标、光效坐标、Markdown 排版和回复卡独立测高；浅深色与窄窗口截图经独立视觉复核，字体基线仍有轻微平台差异，详见对齐记录。
 
 ## 1. 已确认的决定
 

@@ -36,7 +36,7 @@ func newAnswerWindow() *answerWindow {
 			}
 		})
 	})
-	a.win = mygo.NewWindow(mygo.WindowOptions{Title: "AI result", Width: 800, Height: 800, Panel: true, Frameless: true, Transparent: true, BackgroundColor: "#00000000", DisableShadow: true, AlwaysOnTop: true, SkipTaskbar: true, Hidden: true, Content: ui.View(a.view.View)})
+	a.win = mygo.NewWindow(mygo.WindowOptions{Title: "AI result", Width: 800, Height: 800, Panel: true, Frameless: true, DisableResize: true, DisableMinimize: true, DisableMaximize: true, DisableFullScreen: true, Transparent: true, BackgroundColor: "#00000000", DisableShadow: true, AlwaysOnTop: true, SkipTaskbar: true, Hidden: true, Content: ui.View(a.view.View)})
 	a.win.SetVisibleOnAllWorkspaces(true)
 	a.win.OnClose(func(e *mygo.CloseEvent) {
 		if appQuitting.Load() {
