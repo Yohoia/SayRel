@@ -4,7 +4,7 @@
 - 来源项目：`/Users/yohoia/Desktop/Yohoia/SayRel`（Electron + React + Swift helper）
 - 目标：用 Go 和 mygo 原生 UI 重写 SayRel。原生能力层沿用现有 Swift helper（方案 A），Go 通过 purego 在运行时加载。
 - 项目路径：`/Users/yohoia/mygo-SayRel`（勿放 `~/Desktop` 下构建，见下方构建环境注意）。
-- 状态：M0 已完成；M1 代码已完成（Swift requestId 改造 + AudioHelper + Go 全量绑定 + 测试），待手动验收。
+- 状态：M0–M4 已完成；M5 进行中（步骤 1 已搭骨架：Typeless 主题、隐藏标题栏、侧边栏导航与六个页面占位，托盘点击打开主窗口）。
 
 ## 1. 已确认的决定
 
@@ -178,7 +178,7 @@ mygo-SayRel/
 
 ### M2 录音与转写主链路（5–7 天）
 
-- 状态机：idle → recording → streaming → stopping → transcribing → refining → delivering → done 或 error，带 session ID，旧会话的事件一律丢弃。
+- 状态机：严格复刻原版 `src/main/services/recordingMachine.ts` 的 6 个阶段 `idle / long_pressing / starting / recording / finishing / error`，带 session ID，旧会话的事件一律丢弃。转写→润写→插入是 `process()` 内部流程，不是阶段。
 - 实时 ASR：阿里云 Qwen realtime 模型。保留旧版的约束：排队音频上限 15 秒、连接确认超时 15 秒、结束超时 45 秒、失败后用缓存的完整音频走同一服务商批量重试（`batch-fallback`）。
 - 批量 ASR：阿里云 Qwen batch 模型，同时用于 `batch-fallback`。
 - ASR 结果类型：`final`、`empty`、`failed`，带服务商、模型、采集路径和时间戳。
@@ -200,18 +200,49 @@ mygo-SayRel/
 - SQLite 建表，结构参考旧版的 `history_v2`、`dictionary`、`recording_event`，不需要兼容。
 - 历史分层保存：原始 ASR、润写结果、最终插入的文本；按保留期清理。
 - 设置模型和默认值，参考 `src/shared/settings.ts`；API 密钥存钥匙串。
-- 开启“保存音频”时编码并保存。
-- 词典与编辑学习。
+- 开启“保存音频”时编码并保存（已实现：`internal/audio` 用 `go-opus/oggopus` 编码为 16 kHz 单声道 32 kbps VBR Ogg/Opus，`flow.Process` 在转写前落盘并回写 `audio_local_path`，启动时按 `audioRetentionDays` unlink 过期音频）。
+- 词典与编辑学习（已实现：`internal/learning` 移植 `editLearning.ts` 的 `dictatedRegion`/`correctedWords` 与 jsdiff `diffWordsWithSpace`，以及 `dictionaryLearning.ts` 的输入追踪/词建议；`flow.Process` 在成功插入后触发学习；`internal/textutil` 提供 UTF-16 切片并修正插入校验的中文索引问题）。
 
 验收：录音结果写入历史；重启后设置保留；过期历史按保留期删除。
+
+> Opus 实现差异：旧版 `opusWorker.ts` 用 `opusscript`（libopus
+> `Application.AUDIO`，SILK+hybrid+CELT）并手写 Ogg 页封装；Go 版用
+> `github.com/tphakala/go-opus` 的 `oggopus` 容器（RFC 7845，granule/preSkip/
+> end-trim 由库保证），但其 v1.3.0 编码器目前是 CELT-only。参数（16 kHz、
+> 单声道、32000 bps、VBR、复杂度 9、20 ms 帧）保持一致，文件可正常解码。
 
 ### M5 Hub 主窗口（设计 3–5 天，实现 8–12 天）
 
 先出整体设计稿，再按顺序实现：
 
 1. 主题、标题栏、导航
+   - 已搭骨架：`ui/hub/theme.go`（Typeless slate 色阶 + `#62bbf3` 主色，
+     深色 `#242121`/浅色 `#FFFFFF`）、`ui/hub/hub.go`（侧边栏六个页面：
+     首页统计/服务商/历史/词典/设置/关于，隐藏标题栏可拖拽，traffic light
+     {26,24} 对齐原版 `hub.ts`；窗口尺寸按用户要求缩小为 900×620、
+     最小 720×520）。
+   - `main.go` 已接入：托盘点击 `Show`/`Focus`，关闭窗口改为 `Hide`
+     （托盘常驻）；设置页读取真实 `settings.Store` 与原生权限状态，
+     关于页提供“授权辅助功能”与“退出”。
+   - 导航图标已接入：`ui/hub/reference-icons.json` 从原版 SayRel 的
+     `shared/reference-icons.json` 逐字复制（该文件注明 paths/viewBox 来自
+     Typeless 2.8.2 UI），`ui/hub/icons.go` 用 `go:embed` 解析为 `ui.SVG`。
+     首页/历史/词典/设置用同名图标；“服务商”暂用 `sparkle`、“关于”暂用
+     `help`（原版无对应图标，待设计定稿后替换）。
+   - 设置页已可交互：外观（浅色/深色/跟随系统）+ 按住说话、实时转写、
+     自动标点、词典学习、保存音频、开机启动六个开关，改动立即
+     `settingsStore.Save` 并 `mygo.Theme.SetSource` 应用外观；启动时按
+     `appearancePreference` 恢复。
+   - 待后续：快捷键录制、麦克风选择与电平表、语言；服务商/历史/词典/
+     首页统计的真实内容与交互。
 2. 设置：快捷键录制、麦克风选择与电平表、权限状态、语言、外观
 3. 服务商：DeepSeek 和阿里云 Qwen ASR 的密钥、模型和连通性测试
+   - 已实现后端能力：`internal/providers/connect.go` 移植原版
+     `testProvider`（润写发 “Reply with OK.”，转写发 200ms 静音，返回
+     ok/message/latencyMs）与 `listProviderModels`（转写复用配置模型，
+     openai-chat/responses 走 GET /models）；测试在 `connect_test.go`。
+   - 待后续：服务商页 UI（密钥录入、模型选择、调用上面两个接口做连通性
+     测试并展示结果）。
 4. 历史：虚拟列表、搜索、详情、复制、删除
 5. 词典
 6. 首页和统计：使用统计、活动热力图（`ui/chart`）
