@@ -428,18 +428,16 @@ func (m *Machine) start(mode Mode, handsFree bool) string {
 	m.stopCountdownLocked()
 	m.countdownDone = make(chan struct{})
 	m.countdown = time.NewTicker(time.Second)
-	go m.runCountdown(session, m.countdownDone)
+	go m.runCountdown(session, m.countdown, m.countdownDone)
 	return session.ID
 }
 
 // runCountdown mirrors the original start() interval: every second it
 // publishes recorderTimeoutState, and finishes the session when the
 // remaining time reaches zero.
-func (m *Machine) runCountdown(session *Session, done <-chan struct{}) {
-	t := m.countdown
-	if t == nil {
-		return
-	}
+func (m *Machine) runCountdown(session *Session, t *time.Ticker, done <-chan struct{}) {
+	// Capture the session's ticker while start holds mu. Reading the shared
+	// field here could race with cancel or bind this worker to a newer timer.
 	defer t.Stop()
 	total := int(m.opts.Countdown / time.Second)
 	for {

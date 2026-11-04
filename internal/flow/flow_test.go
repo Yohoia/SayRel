@@ -162,6 +162,53 @@ func TestProcessTranscribeRefineInsert(t *testing.T) {
 	}
 }
 
+// Cancellation can arrive while AX reads the insertion target, after the
+// provider has already returned. SayRel passes active(session) to insertText.
+type cancelAtInputBackend struct {
+	verifiedBackend
+	cancel          context.CancelFunc
+	clipboardWrites int
+}
+
+func (b *cancelAtInputBackend) CurrentInputState(timeout int32) (string, error) {
+	b.cancel()
+	return b.verifiedBackend.CurrentInputState(timeout)
+}
+
+func (b *cancelAtInputBackend) ClipboardWriteText(string) error {
+	b.clipboardWrites++
+	return nil
+}
+
+func TestProcessCancellationDuringTargetReadDoesNotInsertOrComplete(t *testing.T) {
+	asr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"output":{"choices":[{"finish_reason":"stop","message":{"content":[{"text":"测试"}]}}]}}`)
+	}))
+	defer asr.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	backend := &cancelAtInputBackend{cancel: cancel}
+	config := testConfig(asr.URL, "")
+	config.Providers.Refinement = nil
+	config.HistoryEnabled = true
+	sink := &fakeHistorySink{}
+	controller := New(config, insertion.New(backend), sink)
+	result, err := controller.Process(ctx, &recording.Session{ID: "cancel-before-insert"}, recording.Input{
+		Kind: recording.InputAudio, PCM: []float32{.1}, Mode: recording.ModeVoiceTranscript,
+	})
+	if !errors.Is(err, context.Canceled) || result != nil {
+		t.Fatalf("canceled flow returned result=%v, err=%v", result, err)
+	}
+	if len(backend.inserted) != 0 || backend.clipboardWrites != 0 {
+		t.Fatalf("canceled flow inserted %q, clipboard writes=%d", backend.inserted, backend.clipboardWrites)
+	}
+	for _, row := range sink.upserts {
+		if row.Status != nil && *row.Status == history.StatusCompleted {
+			t.Fatal("canceled flow marked history completed")
+		}
+	}
+}
+
 func TestProcessEmptyTranscript(t *testing.T) {
 	qwen := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

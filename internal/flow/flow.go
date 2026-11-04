@@ -335,6 +335,9 @@ func (c *Controller) BeginLive(session *recording.Session) recording.LiveSession
 // process() for voice_transcript and voice_command. Empty transcripts yield a
 // nil result with no error, matching the original's null return.
 func (c *Controller) Process(ctx context.Context, session *recording.Session, input recording.Input) (*recording.Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	config := c.currentConfig()
 	if snap, ok := input.Config.(Config); ok {
 		config = snap
@@ -416,6 +419,9 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	asrPath := "batch"
 	if liveOK {
 		asrPath = "live"
@@ -505,6 +511,9 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var insertionOutcome *insertion.Outcome
 	delivery := insertion.DeliveryCard
 	addTrailingSpace := config.AddTrailingSpace
@@ -515,7 +524,12 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		if learningEnabled {
 			learningBefore = c.learning.CaptureSnapshot()
 		}
-		outcome := c.insert.InsertText(refined, insertion.InsertOptions{AddTrailingSpace: &addTrailingSpace})
+		// recordingMachine.ts passes !active(session) through insertText so
+		// cancellation during an AX read also prevents dispatch/fallback.
+		outcome := c.insert.InsertText(refined, insertion.InsertOptions{
+			AddTrailingSpace: &addTrailingSpace,
+			IsCancelled:      func() bool { return ctx.Err() != nil },
+		})
 		insertionOutcome = &outcome
 		delivery = insertion.DeliveryFor(outcome)
 		if outcome.OK && learningBefore != nil && ctx.Err() == nil {
@@ -533,6 +547,9 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if historyEnabled {
 		finalMeta := history.Meta{
 			Transcript:       transcript.Text,

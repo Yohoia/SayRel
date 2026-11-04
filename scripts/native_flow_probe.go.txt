@@ -1,0 +1,79 @@
+// Appended to an overlay of main.go by check_native_flow.py. The real
+// application is unchanged; this window owns the only insertion target.
+var probeValue = "Synthetic acceptance: "
+var probeWindow *mygo.Window
+var probeFocus = true
+
+func main() {
+	mygo.App.SetName("SayRel Native Acceptance")
+	mygo.App.SetPath(mygo.PathUserData, os.Getenv("SAYREL_PROBE_DATA"))
+	mygo.App.SetPath(mygo.PathResources, os.Getenv("SAYREL_PROBE_RESOURCES"))
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { appQuitting.Store(true) })
+	mygo.App.WhenReady(func() {
+		probeWindow = mygo.NewWindow(mygo.WindowOptions{
+			Title: "SayRel — synthetic insertion acceptance", Width: 680, Height: 320,
+			Content: ui.View(func(c *ui.Context) {
+				ui.Column(c).Fill().Padding(24).Gap(16).Children(func() {
+					ui.Text(c, "Synthetic acceptance target").FontSize(22)
+					ui.Text(c, "This temporary window contains generated test text only.").FontSize(14)
+					field := ui.TextArea(c, &probeValue).FillWidth().Grow(1).Label("Synthetic acceptance input")
+					if probeFocus {
+						field.Focus()
+						probeFocus = false
+					}
+				})
+			}),
+		})
+		probeWindow.Show()
+		probeWindow.Focus()
+		go runNativeProbe()
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func runNativeProbe() {
+	report := map[string]any{"syntheticOnly": true, "native_insertion": "blocked"}
+	defer func() {
+		raw, _ := json.MarshalIndent(report, "", "  ")
+		_ = os.WriteFile(os.Getenv("SAYREL_PROBE_REPORT"), raw, 0600)
+		mygo.App.Quit()
+	}()
+	if !native.AccessibilityPermission(false) {
+		report["reason"] = "accessibility_not_granted"
+		return
+	}
+	insert := insertion.New(nativeInsertBackend{})
+	deadline := time.Now().Add(5 * time.Second)
+	var before *insertion.InputSnapshot
+	for time.Now().Before(deadline) {
+		if probeWindow.IsFocused() {
+			before = insert.ReadInputState(80)
+			if before != nil && before.Value == "Synthetic acceptance: " {
+				break
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if before == nil || before.Value != "Synthetic acceptance: " || !probeWindow.IsFocused() {
+		report["reason"] = "owned_target_not_readable_or_focused"
+		return
+	}
+	saved := mygo.Clipboard.ReadText()
+	text := "Verified 中文 🙂"
+	space := false
+	out := insert.InsertText(text, insertion.InsertOptions{AddTrailingSpace: &space, IsCancelled: func() bool { return !probeWindow.IsFocused() }})
+	report["verification"] = string(out.Verification)
+	report["insertion_error"] = out.Error
+	var actual string
+	mygo.RunOnMain(func() { actual = probeValue })
+	report["exact_unicode_match"] = actual == "Synthetic acceptance: "+text
+	time.Sleep(350 * time.Millisecond)
+	report["clipboard_restored"] = mygo.Clipboard.ReadText() == saved
+	if out.OK && out.Verification == insertion.VerificationVerified && actual == "Synthetic acceptance: "+text && mygo.Clipboard.ReadText() == saved {
+		report["native_insertion"] = "passed"
+	} else {
+		report["native_insertion"] = "failed"
+	}
+}

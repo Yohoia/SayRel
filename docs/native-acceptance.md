@@ -8,7 +8,9 @@
 | 真实口述 | 两条历史记录含 `asr.kind=final`、润色 `completed` | 已有真实转写及润色成功证据 |
 | 真实提问 | 一条 `ask_anything` 记录含最终转写与润色完成 | 模型链路已有成功证据，回复窗口实机交互仍需验收 |
 | 真实翻译 | 当前记录的 ASR 结果为空，未产生可核验插入结果 | 待用户在空白编辑器中配合一次有效语音测试 |
-| 文字插入 | 两条口述记录均为 `unknown/unreadable-input` | 不能宣称已成功插入，待目标应用内验证 |
+| 文字插入 | 独立原生编辑框中插入中文和表情符号，AX 返回 `verified`，逐字一致，剪贴板恢复 | 原生插入检查通过；此前两条真实口述仍为 `unknown/unreadable-input`，外部目标应用待验证 |
+| 快捷键 | 从 SayRel 移植的 Swift 回放检查，62 个 Fn、组合键、捕获及 Globe 回声用例通过 | 原版处理函数回放通过；未向系统发送键盘事件，不代替实体键盘验收 |
+| 取消、重试与模式切换 | 修复取消与倒计时竞争后，状态机、处理链路及原生绑定 race 检查通过 | 自动回归通过，见下方具体缺口与修复 |
 | 原生窗口 | 无边框、关闭后隐藏、隐藏/可见窗口下退出检查通过 | 自动检查通过，全屏层级与真实焦点仍待验收 |
 | 回调启停 | 三个隔离测试复现启动/停止持有回调锁，修复后含 race 检查连续三次通过 | Go 绑定已修复，不持有回调分发锁跨原生启停调用 |
 | 使用指导 | 独立走查进入帮助中的功能指导，三种“开始”均禁用 | M6 练习引擎尚未实现，不能把指导页视为可用功能 |
@@ -28,6 +30,27 @@ python3 scripts/check_quit.py --check-overlays
 ```
 
 以上均已通过。真实长录音、设备切换、断网、耳机时序和录音中退出仍需设备验收。
+
+## 核心链路检查（2026-11-05）
+
+按计划第一步，先核对实际原生插入，再验证取消、失败重试和模式切换。新增两个可重复检查入口：
+
+```sh
+python3 scripts/check_native_flow.py
+python3 scripts/check_native_hotkeys.py
+GOCACHE=/private/tmp/mygo-sayrel-gocache go test -race ./... -count=1
+```
+
+`check_native_flow.py` 对照 SayRel 的 `scripts/diagnostics/audio/insertion-native.cjs`，用 Go overlay 构建独立临时窗口，调用现有 InputHelper 和插入服务。仅向自身已聚焦、可读的编辑框写入固定测试内容；核对中文、表情符号、AX 校验及剪贴板恢复。不录音、不读取钥匙串、不请求模型、不修改正式设置或历史。结束和超时均清理自己的临时进程。实测四项均通过。它不能证明外部应用焦点、全屏层级或实际翻译效果。
+
+`check_native_hotkeys.py` 直接移植 SayRel 同名诊断脚本，仅调整 Swift 文件位置。调用原版 Swift 处理函数回放合成事件，不安装 event tap、不发送系统按键；62 项通过。
+
+本轮发现并修复：
+
+- **取消后仍插入**：模型返回后、AX 读取目标期间取消，原 Go 处理链未传递 `IsCancelled`，仍插入并写成完成。回归测试先复现失败，再按原版 `requireActive(session)` 和 `insertText(..., isCancelled)` 补上阶段检查与插入期间检查；取消返回 `context.Canceled`，不插入、不标记完成。
+- **快速切换时倒计时竞争**：`runCountdown` 启动后无锁读取共享计时器，可能与取消/模式切换同时清空或替换。`go test -race ./internal/recording -run TestShortcutChordUpgradeKeepsAudioAndSwitchesMode -count=3` 复现竞争。现创建协程时在锁内传入本次会话的计时器，不再读取共享字段；原有取消、重试、倒计时和切换检查通过。
+
+另尝试用系统生成的语音做真实厂商联调，临时签名副本在 `SecItemCopyMatching` 读取钥匙串处等待，尚未进入模型请求。已终止并移除该临时副本，未修改钥匙串授权、正式配置或历史；此尝试不计为模型验收通过，也未将这条未验证的自动化路径加入检查脚本。真实翻译仍通过正式应用配合确认。
 
 ## 当前人工配合点
 
