@@ -441,16 +441,20 @@ func main() {
 		})
 		hubApp.SetMicLevelFn(native.AudioLevel)
 
+		// Typeless hub window: 1080×750 (hub.WindowSize). Its minimum is the
+		// 210 sidebar plus the 540 main pane, by the same window height ratio.
+		hubWidth, hubHeight := hub.WindowSize()
+		hubMinWidth, hubMinHeight := 210+540, 520
 		backgroundColor := "#FFFFFF"
 		if dark {
 			backgroundColor = "#242121"
 		}
 		hubWin := mygo.NewWindow(mygo.WindowOptions{
 			Title:                "SayRel",
-			Width:                900,
-			Height:               620,
-			MinWidth:             720,
-			MinHeight:            520,
+			Width:                hubWidth,
+			Height:               hubHeight,
+			MinWidth:             hubMinWidth,
+			MinHeight:            hubMinHeight,
 			Hidden:               true,
 			TitleBarStyle:        mygo.TitleBarHidden,
 			TrafficLightPosition: &mygo.Point{X: 26, Y: 24},
@@ -616,7 +620,7 @@ func buildTrayMenu(app *hub.App) *mygo.Menu {
 		}},
 		mygo.Separator(),
 		{ID: "settings", Label: "设置…", Accelerator: "Cmd+,", Click: func(*mygo.MenuItem, *mygo.Window) {
-			app.SetRoute(hub.RouteSettings)
+			app.OpenMenu(hub.MenuSettings)
 			app.Show()
 		}},
 		mygo.Separator(),
