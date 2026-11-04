@@ -69,6 +69,8 @@ Typeless 对照文件位于 `Typeless/analysis/beautified/renderer/static/`；�
 
 ## 悬浮条与答案卡
 
+2026-11-05 原生实机发现透明面板缺少 `Frameless`，按 Fn 时露出带 SayRel 标题和三颗窗口按钮的 32px 系统标题栏。已对照 Typeless 主进程的 `frame:false` 为悬浮条和答案卡补齐无边框设置。`python3 scripts/check_quit.py --check-overlays` 检查实际原生面板的外框与内容区域完全相等，防止只测试 UI 内容而漏掉原生窗口装饰。
+
 | 状态或行为 | 当前参数 |
 | --- | --- |
 | 口述 | 70×34px |
@@ -110,6 +112,8 @@ git diff --check
 - `go tool mygo dev` 已成功重新构建运行。
 
 过程截图保存在本地 `.oil-ui/`，不随代码推送。原生电脑控制连接返回超时，独立 UX 走查因此只完成静态观察，未完成真实操作路径；上述结果不代表真实录音、厂商联调或原生权限验收通过。
+
+2026-11-05 首轮真实联调：已定位直接运行包内可执行文件造成的麦克风权限归属问题，改用 `sh scripts/launch_app.sh` 经 LaunchServices 启动。用户确认可以录音；本地历史记录显示两次真实口述完成转写和 DeepSeek 润色。两次原生插入的校验均为 `unknown/unreadable-input`，因此文字是否正确插入目标应用仍待实机验证，不能将历史 `completed` 视为整条链路验收通过。该记录只核对状态与长度，不保存用户语音或文本内容。
 
 ## 剩余工作
 

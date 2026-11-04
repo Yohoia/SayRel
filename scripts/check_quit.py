@@ -24,6 +24,11 @@ func init() {
             mygo.RunOnMain(func() {
                 var hub, answer *mygo.Window
                 for _, w := range mygo.Windows() {
+                    if os.Getenv("SAYREL_CHECK_OVERLAYS") != "" && w.IsPanel() {
+                        w.SetBounds(mygo.Rectangle{X: 100, Y: 100, Width: 750, Height: 500})
+                        frame, content := w.Bounds(), w.ContentBounds()
+                        if frame != content { panic(fmt.Sprintf("overlay has native frame: window=%q frame=%+v content=%+v", w.Title(), frame, content)) }
+                    }
                     switch w.Title() {
                     case "SayRel": if !w.IsPanel() { hub = w }
                     case "AI result": answer = w
@@ -53,11 +58,12 @@ func init() {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", help="Read app source files from this Git ref")
+    parser.add_argument("--check-overlays", action="store_true", help="Also reject native title bars on floating panels")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="sayrel-quit-") as directory:
         temp = Path(directory)
         replacements = {}
-        for name in ("main.go", "answer_window.go"):
+        for name in ("main.go", "answer_window.go", "floatingui.go"):
             source = (subprocess.check_output(["git", "show", f"{args.ref}:{name}"], cwd=ROOT).decode()
                       if args.ref else (ROOT / name).read_text())
             if name == "main.go":
@@ -71,6 +77,10 @@ def main():
         binary = temp / "quit-test"
         env = dict(os.environ, GOCACHE="/private/tmp/mygo-sayrel-gocache")
         env.pop("SAYREL_SHOW_HUB", None)
+        if args.check_overlays:
+            env["SAYREL_CHECK_OVERLAYS"] = "1"
+        else:
+            env.pop("SAYREL_CHECK_OVERLAYS", None)
         subprocess.run(["go", "build", "-overlay", str(overlay), "-o", str(binary), "."],
                        cwd=ROOT, env=env, check=True)
         for scenario in ("hidden", "close-windows", "visible-answer"):

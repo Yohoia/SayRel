@@ -69,6 +69,7 @@ func newFloatingUI(actions floatingActions) *floatingUI {
 		Width:           750,
 		Height:          500,
 		Panel:           true,
+		Frameless:       true,
 		Transparent:     true,
 		BackgroundColor: "#00000000",
 		DisableShadow:   true,
