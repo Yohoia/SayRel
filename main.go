@@ -5,10 +5,12 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -19,6 +21,7 @@ import (
 	"github.com/yohoia/mygo-sayrel/internal/history"
 	"github.com/yohoia/mygo-sayrel/internal/insertion"
 	"github.com/yohoia/mygo-sayrel/internal/learning"
+	"github.com/yohoia/mygo-sayrel/internal/providers"
 	"github.com/yohoia/mygo-sayrel/internal/recording"
 	"github.com/yohoia/mygo-sayrel/internal/settings"
 	"github.com/yohoia/mygo-sayrel/native"
@@ -126,9 +129,14 @@ func recordingIssueToFloating(in *recording.Issue) *floating.Issue {
 // cancel/finish actions). It owns the native microphone and the machine's
 // stop acknowledgement, exactly like the original renderer session controller.
 type recordingController struct {
-	machine   *recording.Machine
-	floatUI   *floatingUI
-	micDevice func() string
+	machine           *recording.Machine
+	floatUI           *floatingUI
+	micDevice         func() string
+	feedback          *recordingFeedback
+	feedbackConfig    func() settings.Settings
+	onResult          func(*recording.Result)
+	configureFloating func(recording.Mode)
+	generation        atomic.Uint64
 
 	sessionMu sync.Mutex
 	sessionID string
@@ -140,7 +148,12 @@ type recordingController struct {
 // start begins a session. handsFree mirrors the original START event
 // (start(undefined, { handsFree: true })); false mirrors PRESS.
 func (rc *recordingController) start(handsFree bool) {
-	event := recording.Event{Type: recording.EventPress}
+	rc.startMode("", handsFree)
+}
+
+func (rc *recordingController) startMode(mode recording.Mode, handsFree bool) {
+	rc.generation.Add(1)
+	event := recording.Event{Type: recording.EventPress, Mode: mode}
 	if handsFree {
 		event.Type = recording.EventStart
 	}
@@ -158,6 +171,9 @@ func (rc *recordingController) start(handsFree bool) {
 	rc.sessionMu.Unlock()
 
 	rc.floatUI.showStarting()
+	if rc.configureFloating != nil {
+		rc.configureFloating(rc.machine.State().Context.Mode)
+	}
 	device := ""
 	if rc.micDevice != nil {
 		device = rc.micDevice()
@@ -172,6 +188,9 @@ func (rc *recordingController) start(handsFree bool) {
 		return
 	}
 	rc.machine.MarkStreaming()
+	if rc.feedback != nil && rc.feedbackConfig != nil {
+		rc.feedback.Start(rc.feedbackConfig())
+	}
 	rc.floatUI.showRecording(handsFree)
 	if !handsFree {
 		rc.armLongPress()
@@ -208,7 +227,7 @@ func (rc *recordingController) triggerLongPress() {
 	if rc.machine.State().Phase != recording.PhaseLongPressing {
 		return
 	}
-	native.AudioStop()
+	rc.stopAudio()
 	rc.clearSession()
 	rc.floatUI.showLongPressing()
 }
@@ -219,7 +238,7 @@ func (rc *recordingController) release() {
 	rc.stopLongPress()
 	id := rc.takeSession()
 	completion := rc.machine.Dispatch(recording.Event{Type: recording.EventRelease})
-	native.AudioStop()
+	rc.stopAudio()
 	if id != "" {
 		rc.machine.MarkStopped(id)
 	}
@@ -231,7 +250,7 @@ func (rc *recordingController) finish() {
 	rc.stopLongPress()
 	id := rc.takeSession()
 	completion := rc.machine.Dispatch(recording.Event{Type: recording.EventFinish})
-	native.AudioStop()
+	rc.stopAudio()
 	if id != "" {
 		rc.machine.MarkStopped(id)
 	}
@@ -240,9 +259,10 @@ func (rc *recordingController) finish() {
 
 // cancel mirrors CANCEL and the hands-free cancel button.
 func (rc *recordingController) cancel() {
+	rc.generation.Add(1)
 	rc.stopLongPress()
 	rc.machine.Dispatch(recording.Event{Type: recording.EventCancel})
-	native.AudioStop()
+	rc.stopAudio()
 	rc.clearSession()
 	rc.floatUI.hide()
 }
@@ -250,6 +270,7 @@ func (rc *recordingController) cancel() {
 // retry re-runs a failed processing with the retained audio. Without a
 // retryable failure it falls back to a fresh hands-free start.
 func (rc *recordingController) retry() {
+	rc.generation.Add(1)
 	rc.stopLongPress()
 	st := rc.machine.State()
 	if st.Context.Issue == nil || !st.Context.Issue.CanRetry {
@@ -283,8 +304,12 @@ func (rc *recordingController) handleCompletion(completion <-chan recording.Comp
 	}
 	rc.floatUI.showProcessing()
 	rc.floatUI.startProgress()
+	gen := rc.generation.Load()
 	go func() {
 		c := <-completion
+		if rc.generation.Load() != gen {
+			return
+		}
 		rc.floatUI.stopProgress()
 		if c.Err != nil {
 			log.Println("process error:", c.Err)
@@ -296,7 +321,10 @@ func (rc *recordingController) handleCompletion(completion <-chan recording.Comp
 			rc.floatUI.finishProcessing()
 			return
 		}
-		log.Printf("done: session=%s transcript=%q refined=%q", c.Result.ID, c.Result.Transcript, c.Result.Refined)
+		log.Printf("done: session=%s mode=%s", c.Result.ID, c.Result.Mode)
+		if rc.onResult != nil {
+			rc.onResult(c.Result)
+		}
 		rc.floatUI.finishProcessing()
 	}()
 }
@@ -345,6 +373,12 @@ func main() {
 		}
 
 		cfg := settingsStore.Get()
+		mygo.App.SetLocale(cfg.Language)
+		if cfg.ShowInDock {
+			mygo.App.Dock.Show()
+		} else {
+			mygo.App.Dock.Hide()
+		}
 		if len(cfg.ServiceProviders.Profiles) == 0 {
 			cfg.ServiceProviders = flow.ProviderPresets(
 				os.Getenv("SAYREL_DASHSCOPE_API_KEY"),
@@ -375,9 +409,26 @@ func main() {
 		dark := mygo.Theme.IsDark()
 		micDevices, micDefaultLabel := loadMicDevices()
 		hubApp := hub.NewApp()
+		if historyStore != nil {
+			hubApp.SetLibrary(historyStore)
+		}
+		hubApp.SetUnavailableProviders(settingsStore.CredentialsUnavailable())
+		var providerStateEdited atomic.Bool
+		hubApp.SetProviders(cfg.ServiceProviders, func(state providers.ServiceProviders) error {
+			next := settingsStore.Get()
+			next.ServiceProviders = state
+			if err := settingsStore.Save(next); err != nil {
+				return err
+			}
+			hubApp.SetUnavailableProviders(settingsStore.CredentialsUnavailable())
+			providerStateEdited.Store(true)
+			return nil
+		})
 		hubApp.SetSettings(hub.SettingsView{
 			Appearance:            string(cfg.AppearancePreference),
 			DictationShortcut:     cfg.Shortcut.Accelerator,
+			TranslationShortcut:   cfg.TranslationShortcut.Accelerator,
+			AskAnythingShortcut:   cfg.AskAnythingShortcut.Accelerator,
 			MicDevice:             cfg.MicDevice,
 			MicDevices:            micDevices,
 			MicDefaultLabel:       micDefaultLabel,
@@ -393,11 +444,51 @@ func main() {
 			LaunchAtLogin:         cfg.LaunchAtLogin,
 			MicPermission:         native.AudioPermissionStatus() == 1,
 			Accessibility:         native.AccessibilityPermission(false),
+			Language:              cfg.Language,
+			TranslationTargets:    cfg.TranslationTargetLanguages,
+			PreferredLanguages:    cfg.PreferredLanguages,
+			PlaySoundOnRecord:     cfg.PlaySoundOnRecord,
+			ShowInDock:            cfg.ShowInDock,
+			HistoryRetentionDays:  cfg.HistoryRetentionDays,
 		})
-		hubApp.SetOnChange(func(v hub.SettingsView) {
+		hubApp.SetOnOpenUseCase(func(name, url, application string) {
+			if application != "" {
+				if native.LaunchApplicationByName(application) == 0 {
+					return
+				}
+			}
+			if err := mygo.Shell.OpenExternal(url); err != nil {
+				log.Printf("open use case %s: %v", name, err)
+			}
+		})
+		hubApp.SetOnPickDictionaryCSV(func() (string, []byte, error) {
+			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "导入 CSV", Filters: []mygo.FileFilter{{Name: "CSV", Extensions: []string{"csv"}}}})
+			if err != nil || len(paths) == 0 {
+				return "", nil, err
+			}
+			f, err := os.Open(paths[0])
+			if err != nil {
+				return "", nil, err
+			}
+			defer f.Close()
+			raw, err := io.ReadAll(io.LimitReader(f, 5*1024*1024+1))
+			return filepath.Base(paths[0]), raw, err
+		})
+		hubApp.SetVersion(mygo.App.Version())
+		hubApp.SetOnCheckUpdates(func() { updater.CheckForUpdates() })
+		hubApp.SetOnChange(func(v hub.SettingsView) error {
 			next := settingsStore.Get()
 			next.AppearancePreference = settings.ColorMode(v.Appearance)
 			next.Shortcut.Accelerator = v.DictationShortcut
+			next.TranslationShortcut.Accelerator = v.TranslationShortcut
+			next.AskAnythingShortcut.Accelerator = v.AskAnythingShortcut
+			next.Language = v.Language
+			next.TranslationTargetLanguages = v.TranslationTargets
+			next.TranslationTargetLanguages, next.TranslationTargetLanguage = settings.NormalizeTranslationTargets(v.TranslationTargets, next.TranslationTargetLanguage)
+			next.PreferredLanguages = v.PreferredLanguages
+			next.PlaySoundOnRecord = v.PlaySoundOnRecord
+			next.ShowInDock = v.ShowInDock
+			next.HistoryRetentionDays = v.HistoryRetentionDays
 			next.MicDevice = v.MicDevice
 			next.PushToTalk = v.PushToTalk
 			next.ShowLiveTranscript = v.ShowLiveTranscript
@@ -411,8 +502,34 @@ func main() {
 			next.LaunchAtLogin = v.LaunchAtLogin
 			if err := settingsStore.Save(next); err != nil {
 				log.Println("save settings:", err)
+				return err
 			}
+			if cfg.LaunchAtLogin != next.LaunchAtLogin {
+				if err := mygo.App.SetOpenAtLogin(next.LaunchAtLogin); err != nil {
+					log.Println("auto launch:", err)
+				}
+			}
+			if cfg.ShowInDock != next.ShowInDock {
+				if next.ShowInDock {
+					mygo.App.Dock.Show()
+				} else {
+					mygo.App.Dock.Hide()
+				}
+			}
+			if historyStore != nil && (!next.HistoryEnabled || cfg.HistoryRetentionDays != next.HistoryRetentionDays) {
+				if !next.HistoryEnabled {
+					_, _ = historyStore.Clear(context.Background())
+				} else {
+					_, _ = historyStore.CleanupHistory(context.Background(), next.HistoryRetentionDays)
+				}
+			}
+			cfg = next
 			applyAppearance(next.AppearancePreference)
+			mygo.App.SetLocale(next.Language)
+			if err := native.UpdateTargetShortcuts(shortcutTargets(next)); err != nil {
+				log.Println("shortcuts:", err)
+			}
+			return nil
 		})
 		hubApp.SetOnGrantAccessibility(func() {
 			native.AccessibilityPermission(true)
@@ -427,17 +544,19 @@ func main() {
 		hubApp.SetOnCancelShortcutCapture(func() {
 			native.SetShortcutCaptureEnabled(false)
 		})
-		hubApp.SetOnMicTestToggle(func(enable bool, device string) {
+		hubApp.SetOnMicTestToggle(func(enable bool, device string) error {
 			if enable {
 				if err := native.AudioStart(device, func([]int16, float32) {}); err != nil {
 					log.Printf("mic test: start device=%q permission=%d err=%v", device, native.AudioPermissionStatus(), err)
+					return err
 				} else {
 					log.Printf("mic test: start device=%q", device)
 				}
-				return
+				return nil
 			}
 			log.Println("mic test: stop")
 			native.AudioStop()
+			return nil
 		})
 		hubApp.SetMicLevelFn(native.AudioLevel)
 
@@ -473,7 +592,15 @@ func main() {
 			hubApp.Show()
 		}
 
+		initialProviderState := cfg.ServiceProviders
 		handler := flow.NewWithAudio(config, insert, audioSink, historySink)
+		handler.SetConfigSource(func() flow.Config {
+			current := settingsStore.Get()
+			if len(current.ServiceProviders.Profiles) == 0 && !providerStateEdited.Load() {
+				current.ServiceProviders = initialProviderState
+			}
+			return flow.ConfigFromSettings(current)
+		})
 		if settingsStore != nil {
 			var dict learning.DictionaryStore
 			var hist learning.HistoryStore
@@ -494,18 +621,63 @@ func main() {
 				History:    hist,
 			}))
 		}
-		machine := recording.New(handler, recording.Options{})
-		controller := &recordingController{
+		var controller *recordingController
+		machine := recording.New(handler, recording.Options{OnTimeout: func() {
+			if controller != nil {
+				controller.finish()
+			}
+		}})
+		controller = &recordingController{
 			machine:   machine,
 			micDevice: func() string { return settingsStore.Get().MicDevice },
+			feedback:  newRecordingFeedback(), feedbackConfig: settingsStore.Get,
 		}
 		floatUI := newFloatingUI(floatingActions{
 			start:  func() { controller.start(true) },
 			cancel: controller.cancel,
 			finish: controller.finish,
 			retry:  controller.retry,
+			providers: func(service floating.IssueService) {
+				mygo.RunOnMain(func() { hubApp.OpenProviders(string(service)); hubApp.Show() })
+			},
+			microphone: func() { mygo.RunOnMain(hubApp.OpenMicrophoneSettings) },
 		})
 		controller.floatUI = floatUI
+		controller.configureFloating = func(mode recording.Mode) {
+			s := settingsStore.Get()
+			langs := make([]floating.Language, 0, len(s.TranslationTargetLanguages))
+			for _, code := range s.TranslationTargetLanguages {
+				langs = append(langs, floating.Language{Code: code, Label: floating.LanguageLabel(s.Language, code)})
+			}
+			floatUI.alertActive.Store(mode == recording.ModeTranslation || mode == recording.ModeAskAnything || mode == recording.ModeVoiceCommand)
+			floatUI.set(func(b *floating.Bar) {
+				b.Mode = string(mode)
+				b.Shortcuts = [3]string{s.Shortcut.Accelerator, s.TranslationShortcut.Accelerator, s.AskAnythingShortcut.Accelerator}
+				b.SetLanguages(langs, s.TranslationTargetLanguage, func(code string) error {
+					next := settingsStore.Get()
+					next.TranslationTargetLanguage = code
+					if err := settingsStore.Save(next); err != nil {
+						return err
+					}
+					machine.UpdateSessionConfig(func(value any) any {
+						if c, ok := value.(flow.Config); ok {
+							c = c.Clone()
+							c.TranslationTargetLanguage = code
+							return c
+						}
+						return value
+					})
+					return nil
+				}, func() { mygo.RunOnMain(hubApp.OpenTranslationSettings) })
+			})
+		}
+		answers := newAnswerWindow()
+		controller.onResult = func(result *recording.Result) {
+			if result.Delivery == string(insertion.DeliveryCard) {
+				answers.Show(hub.AnswerPayload{UserPrompt: result.Transcript, SelectedText: result.SelectedText, Answer: result.Refined})
+			}
+		}
+		mygo.App.OnQuit(func() { controller.feedback.Stop(false) })
 
 		// The floating window is the single partial consumer; the machine
 		// only emits partials for the active live session, so no session
@@ -514,6 +686,9 @@ func main() {
 			floatUI.setPartial(text)
 		})
 		_ = machine.OnState(func(state recording.State) {
+			if state.Phase == recording.PhaseIdle || state.Phase == recording.PhaseError || state.Phase == recording.PhaseFinishing {
+				controller.feedback.Stop(true)
+			}
 			timeout := state.Context.RecorderTimeoutState
 			if timeout == nil || timeout.RemainingTime <= 0 || timeout.TimeUntilCountdown > 0 {
 				floatUI.setCountdown("")
@@ -523,21 +698,96 @@ func main() {
 			floatUI.setCountdown(fmt.Sprintf("%02d:%02d", total/60, total%60))
 		})
 
+		if err := native.UpdateTargetShortcuts(shortcutTargets(settingsStore.Get())); err != nil {
+			log.Println("shortcuts:", err)
+		}
+		activeCombination, activeSessionID := "", ""
+		activeStyle := settings.ShortcutStyleToggle
+		ignored := false
 		unsub := native.KeyboardOnKey(func(e native.KeyEvent) {
 			if e.Capture {
 				if e.Pressed && e.Combination != "" {
 					native.SetShortcutCaptureEnabled(false)
-					hubApp.SetCapturedShortcut(e.Combination)
+					mygo.RunOnMain(func() { hubApp.SetCapturedShortcut(e.Combination) })
 				}
 				return
 			}
-			if e.Combination != "Fn" {
+			if !e.Pressed {
+				if e.Combination != activeCombination {
+					return
+				}
+				activeCombination = ""
+				controller.stopLongPress()
+				if ignored {
+					return
+				}
+				state := machine.State()
+				if state.Phase == recording.PhaseLongPressing {
+					controller.cancel()
+					return
+				}
+				if activeSessionID == "" || state.Context.SessionID != activeSessionID {
+					return
+				}
+				if e.Cancelled {
+					controller.cancel()
+				} else if activeStyle == settings.ShortcutStyleHold {
+					controller.release()
+				} else {
+					machine.SetHandsFree()
+					floatUI.showRecording(true)
+				}
 				return
 			}
-			if e.Pressed {
-				controller.start(false)
-			} else {
-				controller.release()
+			if e.Combination == "Escape" {
+				controller.cancel()
+				activeCombination = ""
+				return
+			}
+			current := settingsStore.Get()
+			mode, binding, ok := resolveShortcut(current, e.Combination)
+			if !ok || activeCombination == e.Combination {
+				return
+			}
+			if activeCombination != "" {
+				if e.ReplacedCombination == activeCombination {
+					activeCombination = e.Combination
+					activeStyle = binding.Style
+					if ignored {
+						return
+					}
+					if activeSessionID != "" && machine.State().Context.SessionID == activeSessionID {
+						machine.SwitchMode(mode)
+						controller.configureFloating(mode)
+						if state := machine.State(); state.Phase == recording.PhaseError {
+							controller.stopAudio()
+							controller.clearSession()
+							floatUI.showIssue(recordingIssueToFloating(state.Context.Issue))
+						}
+					} else if phase := machine.State().Phase; phase == recording.PhaseIdle || phase == recording.PhaseError {
+						controller.startMode(mode, false)
+						activeSessionID = machine.State().Context.SessionID
+					}
+				}
+				return
+			}
+			activeCombination = e.Combination
+			activeStyle = binding.Style
+			activeSessionID = ""
+			ignored = false
+			switch machine.State().Phase {
+			case recording.PhaseFinishing, recording.PhaseLongPressing:
+				ignored = true
+				return
+			case recording.PhaseStarting, recording.PhaseRecording:
+				ignored = true
+				controller.finish()
+				return
+			}
+			controller.startMode(mode, false)
+			activeSessionID = machine.State().Context.SessionID
+			if binding.Style == settings.ShortcutStyleHold {
+				controller.stopLongPress()
 			}
 		})
 		_ = unsub
@@ -631,4 +881,29 @@ func buildTrayMenu(app *hub.App) *mygo.Menu {
 		mygo.Separator(),
 		{Role: mygo.RoleQuit},
 	})
+}
+
+// Bindings use the same service order as SayRel/hotkeys.ts. Releases use
+// the original pressed combination even if its binding was edited meanwhile.
+func resolveShortcut(s settings.Settings, combination string) (recording.Mode, settings.ShortcutBinding, bool) {
+	for _, entry := range []struct {
+		binding settings.ShortcutBinding
+		mode    recording.Mode
+	}{
+		{s.Shortcut, recording.ModeVoiceTranscript}, {s.TranslationShortcut, recording.ModeTranslation}, {s.AskAnythingShortcut, recording.ModeAskAnything},
+	} {
+		if entry.binding.Enabled && entry.binding.Accelerator == combination {
+			return entry.mode, entry.binding, true
+		}
+	}
+	return "", settings.ShortcutBinding{}, false
+}
+func shortcutTargets(s settings.Settings) []string {
+	values := []string{"Escape"}
+	for _, binding := range []settings.ShortcutBinding{s.Shortcut, s.TranslationShortcut, s.AskAnythingShortcut} {
+		if binding.Enabled && binding.Accelerator != "" {
+			values = append(values, binding.Accelerator)
+		}
+	}
+	return values
 }

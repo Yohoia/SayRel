@@ -42,6 +42,16 @@ const (
 	// against a Typeless 2.10.0 screenshot (title ink top 39 vs 48.5).
 	homeTitleNudge  = -9.5
 	contentMinWidth = 540
+	// Home jO/ry1/fO/Jj1. Column widths use the original CSS clamps in
+	// home.go, rather than freezing one viewport's computed dimensions.
+	statsRailWidth        = 186
+	statsRailPad          = 8
+	shortcutPillSize      = 30
+	bannerWidth           = 162
+	bannerMinHeight       = 96
+	bannerArrowSize       = 26
+	viewAllButtonHeight   = 32
+	versionFooterReserved = 82
 
 	// Page title jM1 (:165214): Prompt 36/40 weight 500. The home page
 	// title uses yM1 (:165233): Prompt 48/54 weight 500.
@@ -87,7 +97,7 @@ const (
 type palette struct {
 	textPrimary, textSecondary, textTertiary ui.Color
 
-	backgroundMain, backgroundTopLayer ui.Color
+	backgroundMain, backgroundTopLayer, backgroundBottomLayer ui.Color
 
 	fillContainerThin, fillHover, fillSelected ui.Color
 
@@ -98,11 +108,12 @@ type palette struct {
 func paletteFor(dark bool) palette {
 	if dark {
 		return palette{
-			textPrimary:        ui.RGBA(242, 241, 240, 1),
-			textSecondary:      ui.RGBA(242, 241, 240, 0.75),
-			textTertiary:       ui.RGBA(242, 241, 240, 0.55),
-			backgroundMain:     ui.Hex("#242121"),
-			backgroundTopLayer: ui.Hex("#3C3B3B"),
+			textPrimary:           ui.RGBA(242, 241, 240, 1),
+			textSecondary:         ui.RGBA(242, 241, 240, 0.75),
+			textTertiary:          ui.RGBA(242, 241, 240, 0.55),
+			backgroundMain:        ui.Hex("#242121"),
+			backgroundTopLayer:    ui.Hex("#3C3B3B"),
+			backgroundBottomLayer: ui.Hex("#111111"),
 			// Dark fill ZM and border JM (js/DGFxDefo.js:29081-29106).
 			fillContainerThin: ui.RGBA(119, 119, 119, 0.15),
 			fillHover:         ui.RGBA(119, 119, 119, 0.3),
@@ -114,15 +125,16 @@ func paletteFor(dark bool) palette {
 	// Light text aL, background lL, fill cL, border uL
 	// (js/DGFxDefo.js:29170-29227).
 	return palette{
-		textPrimary:        ui.RGBA(17, 17, 17, 1),
-		textSecondary:      ui.RGBA(17, 17, 17, 0.75),
-		textTertiary:       ui.RGBA(17, 17, 17, 0.55),
-		backgroundMain:     ui.Hex("#FFFFFF"),
-		backgroundTopLayer: ui.Hex("#FFFFFF"),
-		fillContainerThin:  ui.RGBA(119, 119, 119, 0.05),
-		fillHover:          ui.RGBA(119, 119, 119, 0.07),
-		fillSelected:       ui.RGBA(119, 119, 119, 0.15),
-		borderThin:         ui.RGBA(119, 119, 119, 0.07),
-		scrim:              ui.RGBA(17, 17, 17, 0.45),
+		textPrimary:           ui.RGBA(17, 17, 17, 1),
+		textSecondary:         ui.RGBA(17, 17, 17, 0.75),
+		textTertiary:          ui.RGBA(17, 17, 17, 0.55),
+		backgroundMain:        ui.Hex("#FFFFFF"),
+		backgroundTopLayer:    ui.Hex("#FFFFFF"),
+		backgroundBottomLayer: ui.Hex("#F2F1F0"),
+		fillContainerThin:     ui.RGBA(119, 119, 119, 0.05),
+		fillHover:             ui.RGBA(119, 119, 119, 0.07),
+		fillSelected:          ui.RGBA(119, 119, 119, 0.15),
+		borderThin:            ui.RGBA(119, 119, 119, 0.07),
+		scrim:                 ui.RGBA(17, 17, 17, 0.45),
 	}
 }

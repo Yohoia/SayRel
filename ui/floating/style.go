@@ -1,7 +1,4 @@
-// Package floating renders the SayRel floating bar. Sizes, padding, opacity
-// and the processing progress curve mirror
-// src/renderer/floating-bar/App.tsx (computeStyle) and
-// useProcessingAnimation.ts exactly.
+// Package floating renders Typeless's recording control (BHIm7wKJ.mjs).
 package floating
 
 // Status is one of the nine floating-bar states.
@@ -22,7 +19,7 @@ const (
 const (
 	recordingWidth = 70
 	handsFreeWidth = 116
-	dictatingWidth = 82
+	dictatingWidth = 92
 	startingWidth  = 54
 	idleWidth      = 40
 
@@ -72,8 +69,8 @@ func MetricsFor(status Status, hasCountdown bool) Metrics {
 		m.Refining = true
 		return m
 	case StatusHandsFreeDictating:
-		m.Width = handsFreeWidth
-		m.PadX = 6
+		m.Width = dictatingWidth
+		m.PadX = 4
 		m.HandsFree = true
 		m.Refining = true
 		return m

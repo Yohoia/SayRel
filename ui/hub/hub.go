@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/yohoia/mygo-sayrel/internal/history"
+	"github.com/yohoia/mygo-sayrel/internal/providers"
 )
 
 // Route is a sidebar page. Typeless's hub has exactly three
@@ -49,6 +52,8 @@ const (
 type SettingsView struct {
 	Appearance            string
 	DictationShortcut     string
+	TranslationShortcut   string
+	AskAnythingShortcut   string
 	MicDevice             string
 	MicDevices            []MicDevice
 	MicDefaultLabel       string
@@ -64,6 +69,12 @@ type SettingsView struct {
 	LaunchAtLogin         bool
 	MicPermission         bool
 	Accessibility         bool
+	Language              string
+	TranslationTargets    []string
+	PreferredLanguages    []string
+	PlaySoundOnRecord     bool
+	ShowInDock            bool
+	HistoryRetentionDays  int
 }
 
 // MicDevice is one CoreAudio input device, from the native device list.
@@ -85,15 +96,69 @@ type App struct {
 	settings                SettingsView
 	onGrantAccessibility    func()
 	onQuit                  func()
-	onChange                func(SettingsView)
+	onChange                func(SettingsView) error
+	savedSettings           SettingsView
+	settingsError           string
 	onStartShortcutCapture  func()
 	onCancelShortcutCapture func()
-	onMicTestToggle         func(enable bool, device string)
+	onMicTestToggle         func(enable bool, device string) error
+	onOpenUseCase           func(name, url, application string)
+	onCheckUpdates          func()
 	micLevelFn              func() float32
 	shortcutCapturing       bool
 	micTesting              bool
 	micLevel                float32
+	version                 string
 	micTicker               *time.Ticker
+	micTickerDone           chan struct{}
+	micError                string
+	library                 Library
+	records                 []history.Record
+	words                   []history.DictionaryEntry
+	libraryError            string
+	historyTab              int
+	historyScroll           ui.ScrollState
+	historyHasMore          bool
+	answerDialog            bool
+	answer                  *AnswerView
+	dictionaryTab           int
+	dictionaryQuery         string
+	dictionarySearch        bool
+	selectedWords           map[string]bool
+	wordDialog              bool
+	wordDraft               string
+	wordEditingID           string
+	wordError               string
+	onPickDictionaryCSV     func() (string, []byte, error)
+	importPicking           bool
+	importResults           chan dictionaryImportResult
+	importDialog            bool
+	importName              string
+	importWords             []string
+	importError             string
+	confirmation            confirmation
+	micDialog               bool
+	languageDialog          string
+	shortcutTarget          string
+	pageScroll              ui.ScrollState
+	modalScroll             ui.ScrollState
+	tourOpen                bool
+	providers               providers.ServiceProviders
+	onSaveProviders         func(providers.ServiceProviders) error
+	providerTab             int
+	unavailableProviders    []string
+	providerDialog          bool
+	providerDraft           providers.Profile
+	providerBaseline        providers.Profile
+	providerBaselineModel   string
+	providerVolcLegacy      bool
+	providerModel           string
+	providerModelInput      string
+	providerShowSecret      bool
+	providerError           string
+	providerTesting         bool
+	providerGeneration      int
+	providerResults         chan providerResult
 }
 
 // NewApp returns a hub state on its home page, the default route qB[0].
@@ -108,7 +173,10 @@ func WindowSize() (width, height int) { return windowWidth, windowHeight }
 func (a *App) SetWindow(w *mygo.Window) { a.win = w }
 
 // SetSettings refreshes the settings snapshot shown in the Settings section.
-func (a *App) SetSettings(s SettingsView) { a.settings = s }
+func (a *App) SetSettings(s SettingsView) {
+	a.settings = cloneSettingsView(s)
+	a.savedSettings = cloneSettingsView(s)
+}
 
 // SetOnGrantAccessibility wires the permission action.
 func (a *App) SetOnGrantAccessibility(fn func()) { a.onGrantAccessibility = fn }
@@ -118,7 +186,25 @@ func (a *App) SetOnQuit(fn func()) { a.onQuit = fn }
 
 // SetOnChange is called with the edited settings whenever the Settings
 // section changes a value, so main.go can persist and apply it.
-func (a *App) SetOnChange(fn func(SettingsView)) { a.onChange = fn }
+func (a *App) SetOnChange(fn func(SettingsView) error) { a.onChange = fn }
+func cloneSettingsView(s SettingsView) SettingsView {
+	s.TranslationTargets = append([]string(nil), s.TranslationTargets...)
+	s.PreferredLanguages = append([]string(nil), s.PreferredLanguages...)
+	s.MicDevices = append([]MicDevice(nil), s.MicDevices...)
+	return s
+}
+func (a *App) commitSettings() error {
+	if a.onChange != nil {
+		if err := a.onChange(cloneSettingsView(a.settings)); err != nil {
+			a.settingsError = err.Error()
+			a.settings = cloneSettingsView(a.savedSettings)
+			return err
+		}
+	}
+	a.savedSettings = cloneSettingsView(a.settings)
+	a.settingsError = ""
+	return nil
+}
 
 // SetOnStartShortcutCapture and SetOnCancelShortcutCapture wire shortcut
 // recording to the native keyboard monitor through main.go.
@@ -128,9 +214,19 @@ func (a *App) SetOnCancelShortcutCapture(fn func()) { a.onCancelShortcutCapture 
 
 // SetOnMicTestToggle starts or stops the live microphone test; SetMicLevelFn
 // supplies the current level for the meter each frame.
-func (a *App) SetOnMicTestToggle(fn func(enable bool, device string)) { a.onMicTestToggle = fn }
+func (a *App) SetOnMicTestToggle(fn func(enable bool, device string) error) { a.onMicTestToggle = fn }
 
 func (a *App) SetMicLevelFn(fn func() float32) { a.micLevelFn = fn }
+
+// SetOnOpenUseCase opens a home-page use case: main.go prefers launching the
+// named application and falls back to the URL.
+func (a *App) SetOnOpenUseCase(fn func(name, url, application string)) { a.onOpenUseCase = fn }
+
+// SetVersion supplies the app version shown in the home-page footer.
+func (a *App) SetVersion(version string) { a.version = version }
+
+// SetOnCheckUpdates wires the home-page footer's update action.
+func (a *App) SetOnCheckUpdates(fn func()) { a.onCheckUpdates = fn }
 
 // SetCapturedShortcut finishes a shortcut-recording gesture and stores the
 // captured accelerator in the settings view.
@@ -139,9 +235,16 @@ func (a *App) SetCapturedShortcut(acc string) {
 		return
 	}
 	a.shortcutCapturing = false
-	a.settings.DictationShortcut = acc
+	switch a.shortcutTarget {
+	case "translate":
+		a.settings.TranslationShortcut = acc
+	case "ask":
+		a.settings.AskAnythingShortcut = acc
+	default:
+		a.settings.DictationShortcut = acc
+	}
 	if a.onChange != nil {
-		a.onChange(a.settings)
+		_ = a.commitSettings()
 	}
 }
 
@@ -150,21 +253,41 @@ func (a *App) Route() Route { return a.route }
 
 // SetRoute selects the sidebar page and closes the settings modal.
 func (a *App) SetRoute(route Route) {
+	a.closeModal()
 	a.route = route
 	a.modalOpen = false
+	a.pageScroll = ui.ScrollState{}
+	a.refreshLibrary()
 }
 
 // OpenMenu opens the settings modal on a section, like openSettingsHub.
 func (a *App) OpenMenu(menu Menu) {
+	a.closeModal()
 	a.menu = menu
+	a.modalScroll = ui.ScrollState{}
 	a.modalOpen = true
 	if a.win != nil {
 		a.win.Invalidate()
 	}
 }
 
+func (a *App) OpenMicrophoneSettings() {
+	a.OpenMenu(MenuSettings)
+	a.micDialog = true
+	if !a.micTesting {
+		a.toggleMicTest()
+	}
+	a.Show()
+}
+func (a *App) OpenTranslationSettings() {
+	a.OpenMenu(MenuSettings)
+	a.languageDialog = "translation"
+	a.Show()
+}
+
 // Show brings the window to the front.
 func (a *App) Show() {
+	a.refreshLibrary()
 	if a.win == nil {
 		return
 	}
@@ -177,5 +300,14 @@ func (a *App) Show() {
 func (a *App) Hide() {
 	if a.win != nil {
 		a.win.Hide()
+	}
+}
+
+// OpenProviders takes setup alerts to the missing service's tab.
+func (a *App) OpenProviders(service string) {
+	a.OpenMenu(MenuProviders)
+	a.providerTab = 0
+	if service == "refinement" {
+		a.providerTab = 1
 	}
 }

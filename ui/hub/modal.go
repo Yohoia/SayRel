@@ -16,7 +16,6 @@ type menuEntry struct {
 // modalMenu is lf1's list in Typeless order, with SayRel's Providers
 // placed after Settings.
 var modalMenu = []menuEntry{
-	{MenuAccount, "账户", "user"},
 	{MenuSettings, "设置", "settings"},
 	{MenuProviders, "服务商", "sparkle"},
 	{MenuPersonal, "个性化", "personal"},
@@ -28,22 +27,23 @@ var modalMenu = []menuEntry{
 // the 202-wide menu on fill.container.thin, the section on
 // background.topLayer, and a 24×24 close button 12 from the corner.
 func (a *App) settingsModal(c *ui.Context, p palette) {
+	width, height := c.Size()
 	wasOpen := a.modalOpen
 	ui.DialogBase(c, &a.modalOpen, func(backdrop, panel ui.Element) {
 		backdrop.Background(p.scrim)
-		panel.Width(modalWidth).Height(modalHeight).MaxWidthPercent(100).MaxHeightPercent(100).
-			Radius(modalRadius).Clip().Background(p.backgroundTopLayer).Margin(40)
+		panel.Width(min(modalWidth, width-80)).Height(min(modalHeight, height-80)).MaxWidthPercent(100).MaxHeightPercent(100).
+			Radius(modalRadius).Clip().Background(p.backgroundTopLayer)
 		panel.Children(func() {
 			ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 				a.modalMenu(c, p)
-				ui.Scroll(c).Grow(1).Children(func() {
+				ui.Scroll(c.Key("modal-body-" + a.menu)).TrackScroll(&a.modalScroll).Grow(1).Children(func() {
 					ui.Column(c).Padding(modalBodyPadY, modalBodyPadX).Children(func() {
 						a.modalSection(c, p)
 					})
 				})
 			})
 			closeBtn := ui.ButtonBase(c.Key("modal-close")).Absolute().Top(modalCloseInset).Right(modalCloseInset).
-				Size(modalCloseSize, modalCloseSize).Radius(iconButtonRadius).Center().Label("关闭")
+				Size(modalCloseSize, modalCloseSize).Radius(iconButtonRadius).Center().Label(localized(c, "关闭"))
 			if closeBtn.Hovered() {
 				closeBtn.Background(p.fillHover)
 			}
@@ -62,6 +62,8 @@ func (a *App) settingsModal(c *ui.Context, p palette) {
 
 // closeModal stops anything a section started while it was showing.
 func (a *App) closeModal() {
+	a.micDialog = false
+	a.languageDialog = ""
 	if a.micTesting {
 		a.toggleMicTest()
 	}
@@ -76,7 +78,7 @@ func (a *App) modalMenu(c *ui.Context, p palette) {
 		for _, e := range modalMenu {
 			selected := a.menu == e.menu
 			row := ui.ButtonBase(c.Key("menu-" + e.menu)).Radius(navRadius).Padding(navPad).Gap(navGap).AlignItems(ui.Center).Justify(ui.Start)
-			row.Label(e.label).Selected(selected)
+			row.Label(localized(c, e.label)).Selected(selected)
 			color := p.textSecondary
 			switch {
 			case selected:
@@ -87,11 +89,12 @@ func (a *App) modalMenu(c *ui.Context, p palette) {
 			}
 			row.Children(func() {
 				ui.Icon(c, referenceIcons[e.icon]).Size(iconSize, iconSize).TextColor(color)
-				ui.Text(c, e.label).FontSize(navFont).FixedLineHeight(16).TextColor(color).MaxLines(1)
+				hubText(c, e.label).FontSize(navFont).FixedLineHeight(16).TextColor(color).MaxLines(1)
 			})
 			if row.Clicked() && !selected {
 				a.closeModal()
 				a.menu = e.menu
+				a.modalScroll = ui.ScrollState{}
 			}
 		}
 	})
@@ -102,15 +105,15 @@ func (a *App) modalSection(c *ui.Context, p palette) {
 	case MenuSettings:
 		a.settingsSection(c, p)
 	case MenuProviders:
-		a.sectionPage(c, p, "服务商", func() { placeholder(c, p, "服务商管理待接入。") })
+		a.providersSection(c, p)
 	case MenuAbout:
 		a.aboutSection(c, p)
 	case MenuAccount:
-		a.sectionPage(c, p, "账户", func() { placeholder(c, p, "SayRel 不需要登录账户。") })
+		a.settingsSection(c, p)
 	case MenuPersonal:
-		a.sectionPage(c, p, "个性化", func() { placeholder(c, p, "个性化待接入。") })
+		a.personalSection(c, p)
 	case MenuHelp:
-		a.sectionPage(c, p, "帮助", func() { placeholder(c, p, "帮助待接入。") })
+		a.helpSection(c, p)
 	}
 }
 
@@ -118,7 +121,7 @@ func (a *App) modalSection(c *ui.Context, p palette) {
 // title, then groups 40 apart (the title's -12 margin leaves 28 below it).
 func (a *App) sectionPage(c *ui.Context, p palette, title string, body func()) {
 	ui.Column(c).Gap(sectionGap).Children(func() {
-		ui.Text(c, title).FontSize(modalTitleSize).FixedLineHeight(modalTitleLine).FontWeight(500).
+		hubText(c, title).FontSize(modalTitleSize).FixedLineHeight(modalTitleLine).FontWeight(500).
 			TextColor(p.textPrimary).Margin(0, 0, -12, 0)
 		body()
 	})
@@ -130,9 +133,9 @@ func group(c *ui.Context, p palette, icon, title string, rows func()) {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(0, 0, sectionHeaderPadB, 0).Margin(0, 0, sectionHeaderMarB, 0).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.borderThin).Children(func() {
 			if svg := referenceIcons[icon]; svg != nil {
-				ui.Icon(c, svg).Size(iconSize, iconSize).TextColor(p.textTertiary)
+				ui.Icon(c, svg).Size(18, 18).TextColor(p.textTertiary)
 			}
-			ui.Text(c, title).FontSize(sectionHeaderSize).FixedLineHeight(24).FontWeight(500).TextColor(p.textTertiary)
+			hubText(c, title).FontSize(sectionHeaderSize).FixedLineHeight(24).FontWeight(500).TextColor(p.textTertiary)
 		})
 		rows()
 	})
@@ -144,9 +147,9 @@ func group(c *ui.Context, p palette, icon, title string, rows func()) {
 func row(c *ui.Context, p palette, title, description string, control func()) {
 	ui.Row(c).Padding(rowPadY, 0).Gap(rowGap).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Grow(1).Basis(0).Gap(rowTextGap).Children(func() {
-			ui.Text(c, title).FontSize(rowTextSize).FixedLineHeight(20).FontWeight(500).TextColor(p.textPrimary)
+			hubText(c, title).FontSize(rowTextSize).FixedLineHeight(20).FontWeight(500).TextColor(p.textPrimary)
 			if description != "" {
-				ui.Text(c, description).FontSize(rowTextSize).FixedLineHeight(20).FontWeight(400).TextColor(p.textTertiary).Wrap()
+				hubText(c, description).FontSize(rowTextSize).FixedLineHeight(20).FontWeight(400).TextColor(p.textTertiary).Wrap()
 			}
 		})
 		if control != nil {
@@ -158,85 +161,102 @@ func row(c *ui.Context, p palette, title, description string, control func()) {
 // switchRow is a row whose control is a switch bound to *on.
 func (a *App) switchRow(c *ui.Context, p palette, key, title, description string, on *bool, changed *bool) {
 	row(c, p, title, description, func() {
-		if ui.Switch(c.Key("sw-"+key), on).Label(title).Changed() {
+		if typelessSwitch(c, p, "sw-"+key, title, on).Changed() {
 			*changed = true
 		}
 	})
 }
 
 func (a *App) settingsSection(c *ui.Context, p palette) {
+	if a.settingsError != "" {
+		hubText(c, a.settingsError).FontSize(14).TextColor(c.Theme().Danger).Wrap()
+	}
 	changed := false
 	a.sectionPage(c, p, "设置", func() {
-		group(c, p, "bolt", "快捷键", func() {
-			a.shortcutRow(c, p)
+		group(c, p, "hotkeys", "快捷键", func() {
+			a.shortcutSetting(c, p, "dictate", "语音输入", "按下开始和停止语音输入。", a.settings.DictationShortcut)
+			a.shortcutSetting(c, p, "translate", "翻译", "按下开始和停止翻译。", a.settings.TranslationShortcut)
+			a.shortcutSetting(c, p, "ask", "随便问", "按下开始和停止随便提问。", a.settings.AskAnythingShortcut)
 		})
-		group(c, p, "settings", "常规", func() {
-			row(c, p, "外观", "", func() {
-				appearance := appearanceIndex(a.settings.Appearance)
-				if ui.Segmented(c, &appearance, "浅色", "深色", "跟随系统").Changed() {
-					a.settings.Appearance = appearanceFromIndex(appearance)
-					changed = true
+		group(c, p, "language", "语言", func() {
+			row(c, p, "界面语言", "选择用户界面使用的语言。", func() {
+				label := "简体中文"
+				if a.settings.Language == "en" {
+					label = "English"
+				}
+				if pillButton(c, p, "interface-language", label, false).Clicked() {
+					a.languageDialog = "interface"
 				}
 			})
-			a.switchRow(c, p, "login", "开机启动", "", &a.settings.LaunchAtLogin, &changed)
+			row(c, p, "翻译目标", "在翻译模式中最多选择3种目标语言进行听写。", func() {
+				label := translationTargetsLabel(a.settings.TranslationTargets)
+				if pillButton(c, p, "translation-targets", label, false).Clicked() {
+					a.languageDialog = "translation"
+				}
+			})
+			row(c, p, "语言变体", "选择您首选的语言变体，以获得最佳体验。", func() {
+				if pillButton(c, p, "language-variants", "选择语言变体", false).Clicked() {
+					a.languageDialog = "variants"
+				}
+			})
 		})
 		group(c, p, "mic", "音频", func() {
-			a.micOption(c, p, "", autoMicLabel(a.settings), "使用系统默认麦克风")
-			for _, d := range a.settings.MicDevices {
-				a.micOption(c, p, d.ID, d.Label, transportLabel(d.Transport))
-			}
-			a.micTestRow(c, p)
-			a.switchRow(c, p, "mute", "听写时静音", "", &a.settings.MuteWhileDictating, &changed)
-		})
-		group(c, p, "sparkle", "听写", func() {
-			a.switchRow(c, p, "ptt", "按住说话", "", &a.settings.PushToTalk, &changed)
-			a.switchRow(c, p, "live", "实时转写", "", &a.settings.ShowLiveTranscript, &changed)
-			a.switchRow(c, p, "punct", "自动标点", "", &a.settings.AutoPunctuation, &changed)
-			a.switchRow(c, p, "space", "插入后加空格", "", &a.settings.AddTrailingSpace, &changed)
-		})
-		group(c, p, "shield", "隐私与存储", func() {
-			a.switchRow(c, p, "history", "保存历史记录", "", &a.settings.HistoryEnabled, &changed)
-			a.switchRow(c, p, "context", "发送前台应用上下文", "", &a.settings.SendFocusedAppContext, &changed)
-			a.switchRow(c, p, "learn", "词典学习", "", &a.settings.DictionaryLearning, &changed)
-			a.switchRow(c, p, "audio", "保存音频", "", &a.settings.SaveAudio, &changed)
-		})
-		group(c, p, "shield", "权限", func() {
-			row(c, p, "麦克风权限", "", func() {
-				ui.Text(c, permissionLabel(a.settings.MicPermission)).FontSize(rowTextSize).TextColor(p.textTertiary)
+			row(c, p, "麦克风", "选择您首选的麦克风，以便SayRel捕捉您的声音。", func() {
+				b := ui.ButtonBase(c.Key("microphone-picker")).Width(198).Height(40).Padding(4, 8).Gap(4).Radius(10).Border(1, ui.RGBA(119, 119, 119, 0.3)).Label(localized(c, "选择麦克风"))
+				b.Children(func() {
+					hubText(c, a.selectedMicLabel()).Grow(1).Basis(0).FontSize(14).FixedLineHeight(16).TextColor(p.textSecondary).MaxLines(1)
+					ui.Icon(c, referenceIcons["chevron-down"]).Size(16, 16).TextColor(p.textSecondary)
+				})
+				if b.Clicked() {
+					a.micDialog = true
+					if !a.micTesting {
+						a.toggleMicTest()
+					}
+				}
 			})
-			a.accessibilityRow(c, p)
+			a.switchRow(c, p, "sound", "交互声音", "为开始/停止等关键操作播放声音。", &a.settings.PlaySoundOnRecord, &changed)
+			a.switchRow(c, p, "mute", "语音输入时静音", "在语音输入时自动静音其他活动音频。", &a.settings.MuteWhileDictating, &changed)
 		})
+		group(c, p, "system", "常规", func() {
+			row(c, p, "外观", "选择明亮模式或黑暗模式。", func() {
+				values := []string{AppearanceSystem, AppearanceLight, AppearanceDark}
+				labels := []string{"系统", "明亮", "黑暗"}
+				index := 0
+				for i, v := range values {
+					if a.settings.Appearance == v {
+						index = i
+					}
+				}
+				pillButton(c, p, "appearance-picker", labels[index], false).Width(160).Menu(func(m *ui.Menu) {
+					for i, label := range labels {
+						if m.Item(localized(c, label)).Checked(i == index).Chosen() {
+							a.settings.Appearance = values[i]
+							if a.onChange != nil {
+								_ = a.commitSettings()
+							}
+						}
+					}
+				})
+			})
+			a.switchRow(c, p, "login", "登录时启动应用", "当您的计算机启动时自动打开SayRel。", &a.settings.LaunchAtLogin, &changed)
+			a.switchRow(c, p, "dock", "在Dock中显示应用", "在您的Mac Dock中显示SayRel以便快速访问。", &a.settings.ShowInDock, &changed)
+		})
+
 	})
 	if changed && a.onChange != nil {
-		a.onChange(a.settings)
+		_ = a.commitSettings()
 	}
 }
 
 func (a *App) accessibilityRow(c *ui.Context, p palette) {
 	row(c, p, "辅助功能权限", "", func() {
 		if a.settings.Accessibility || a.onGrantAccessibility == nil {
-			ui.Text(c, permissionLabel(a.settings.Accessibility)).FontSize(rowTextSize).TextColor(p.textTertiary)
+			hubText(c, permissionLabel(a.settings.Accessibility)).FontSize(rowTextSize).TextColor(p.textTertiary)
 			return
 		}
 		if ui.Button(c.Key("grant-ax"), "打开系统设置授权").Clicked() {
 			a.onGrantAccessibility()
 		}
-	})
-}
-
-func (a *App) aboutSection(c *ui.Context, p palette) {
-	a.sectionPage(c, p, "关于", func() {
-		ui.Column(c).Children(func() {
-			row(c, p, "SayRel", "Go + mygo 重写版，功能对齐原版 SayRel，样式对齐 Typeless。", nil)
-			a.accessibilityRow(c, p)
-			if a.onQuit != nil {
-				row(c, p, "退出 SayRel", "", func() {
-					if ui.Button(c.Key("quit"), "退出").Clicked() {
-						a.onQuit()
-					}
-				})
-			}
-		})
 	})
 }
 
@@ -280,7 +300,7 @@ func (a *App) micTestRow(c *ui.Context, p palette) {
 func (a *App) micOption(c *ui.Context, p palette, id, label, hint string) {
 	selected := a.settings.MicDevice == id
 	b := ui.ButtonBase(c.Key("mic-"+id)).Radius(navRadius).Padding(rowPadY, 10).AlignItems(ui.Center).Gap(rowGap)
-	b.Label(label).Selected(selected)
+	b.Label(localized(c, label)).Selected(selected)
 	switch {
 	case selected:
 		b.Background(p.fillSelected)
@@ -289,9 +309,9 @@ func (a *App) micOption(c *ui.Context, p palette, id, label, hint string) {
 	}
 	b.Children(func() {
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			ui.Text(c, label).FontSize(rowTextSize).FixedLineHeight(20).TextColor(p.textPrimary)
+			hubText(c, label).FontSize(rowTextSize).FixedLineHeight(20).TextColor(p.textPrimary)
 			if hint != "" {
-				ui.Text(c, hint).FontSize(12).TextColor(p.textTertiary)
+				hubText(c, hint).FontSize(12).TextColor(p.textTertiary)
 			}
 		})
 		if selected {
@@ -300,8 +320,9 @@ func (a *App) micOption(c *ui.Context, p palette, id, label, hint string) {
 	})
 	if b.Clicked() && !selected {
 		a.settings.MicDevice = id
-		if a.onChange != nil {
-			a.onChange(a.settings)
+		if err := a.commitSettings(); err == nil && a.micTesting && a.onMicTestToggle != nil {
+			a.toggleMicTest()
+			a.toggleMicTest()
 		}
 	}
 }
@@ -333,38 +354,52 @@ func (a *App) cancelShortcutCapture() {
 }
 
 func (a *App) toggleMicTest() {
-	a.micTesting = !a.micTesting
+	enable := !a.micTesting
 	if a.onMicTestToggle != nil {
-		a.onMicTestToggle(a.micTesting, a.settings.MicDevice)
+		if err := a.onMicTestToggle(enable, a.settings.MicDevice); err != nil {
+			a.micTesting = false
+			a.micError = "无法启动麦克风，请检查系统权限和设备连接。"
+			a.stopMicTicker()
+			return
+		}
 	}
-	if a.micTesting {
+	a.micError = ""
+	a.micTesting = enable
+	if enable {
 		a.startMicTicker()
 	} else {
 		a.stopMicTicker()
 	}
 }
-
 func (a *App) startMicTicker() {
 	a.stopMicTicker()
 	ticker := time.NewTicker(60 * time.Millisecond)
+	done := make(chan struct{})
 	a.micTicker = ticker
+	a.micTickerDone = done
 	go func() {
-		for range ticker.C {
-			if a.micLevelFn != nil {
-				a.micLevel = a.micLevelFn()
-			}
-			if a.win != nil {
-				a.win.Invalidate()
+		for {
+			select {
+			case <-ticker.C:
+				if a.win != nil {
+					a.win.Invalidate()
+				}
+			case <-done:
+				return
 			}
 		}
 	}()
 }
-
 func (a *App) stopMicTicker() {
 	if a.micTicker != nil {
 		a.micTicker.Stop()
 		a.micTicker = nil
 	}
+	if a.micTickerDone != nil {
+		close(a.micTickerDone)
+		a.micTickerDone = nil
+	}
+	a.micLevel = 0
 }
 
 func permissionLabel(v bool) string {

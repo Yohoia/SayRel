@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/coder/websocket"
@@ -532,5 +533,71 @@ func TestBeginLiveReturnsNilForBatchModel(t *testing.T) {
 	session := &recording.Session{ID: "s1", Config: cfg.Clone()}
 	if live := c.BeginLive(session); live != nil {
 		t.Fatalf("expected nil live session for batch model, got %T", live)
+	}
+}
+
+func TestNewSessionUsesLatestConfigurationAndKeepsItsSnapshot(t *testing.T) {
+	current := testConfig("https://example.test/asr", "https://example.test/refine")
+	c := New(current, insertion.New(&fakeInsertBackend{}))
+	c.SetConfigSource(func() Config { return current })
+	first := c.SnapshotConfig().(Config)
+	current.Providers.Profiles[0].Models[0] = "changed-model"
+	current.Providers.Transcription.Model = "changed-model"
+	second := c.SnapshotConfig().(Config)
+	if first.Providers.Profiles[0].Models[0] == "changed-model" || first.Providers.Transcription.Model == "changed-model" {
+		t.Fatal("active snapshot changed")
+	}
+	if second.Providers.Transcription.Model != "changed-model" {
+		t.Fatal("new snapshot missed saved provider")
+	}
+	current.Providers.Transcription = nil
+	if c.StartIssue(recording.ModeVoiceTranscript) == nil {
+		t.Fatal("removed default still used")
+	}
+}
+
+func TestTranslationAndQuestionUseSelectedModelAndDelivery(t *testing.T) {
+	for _, mode := range []recording.Mode{recording.ModeTranslation, recording.ModeAskAnything} {
+		t.Run(string(mode), func(t *testing.T) {
+			asr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				io.WriteString(w, `{"output":{"choices":[{"finish_reason":"stop","message":{"content":[{"text":"spoken words"}]}}]}}`)
+			}))
+			defer asr.Close()
+			var messages []providers.ChatMessage
+			llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Messages []providers.ChatMessage `json:"messages"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				messages = body.Messages
+				io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"model answer"}}]}`)
+			}))
+			defer llm.Close()
+			cfg := testConfig(asr.URL, llm.URL)
+			cfg.TranslationTargetLanguage = "Japanese"
+			cfg.HistoryEnabled = true
+			backend := &fakeInsertBackend{}
+			hist := &fakeHistorySink{}
+			c := New(cfg, insertion.New(backend), hist)
+			result, err := c.Process(context.Background(), &recording.Session{ID: "voice-action"}, recording.Input{Kind: recording.InputAudio, PCM: []float32{.1}, Mode: mode, Config: cfg})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result == nil || result.Refined != "model answer" || len(messages) < 2 || messages[len(messages)-1].Content != "spoken words" {
+				t.Fatalf("voice action result/request: %+v %+v", result, messages)
+			}
+			if mode == recording.ModeTranslation {
+				if !strings.Contains(messages[0].Content, "Japanese") || len(backend.clipboard) != 1 {
+					t.Fatal("translation did not use target/insert output")
+				}
+			} else if len(backend.clipboard) != 0 || result.Delivery != string(insertion.DeliveryCard) {
+				t.Fatal("question did not use result card")
+			}
+			if len(hist.upserts) < 2 || hist.upserts[len(hist.upserts)-1].ModeMeta == nil || !strings.Contains(string(hist.upserts[len(hist.upserts)-1].ModeMeta), `"kind":"completed"`) {
+				t.Fatal("voice action not recorded as completed")
+			}
+		})
 	}
 }

@@ -46,6 +46,28 @@ func newMachine(h *fakeHandler) *Machine {
 	return New(h, Options{Handler: h, StopTimeout: 2 * time.Second, Countdown: time.Minute})
 }
 
+func TestShortcutChordUpgradeKeepsAudioAndSwitchesMode(t *testing.T) {
+	h := &fakeHandler{}
+	m := newMachine(h)
+	defer m.Cancel()
+	m.Dispatch(Event{Type: EventPress, Mode: ModeVoiceTranscript})
+	id := m.State().Context.SessionID
+	m.PushPCM([]float32{0.2, -0.2}, id)
+	m.SwitchMode(ModeTranslation)
+	if m.State().Context.SessionID != id || m.State().Context.Mode != ModeTranslation || m.session.Mode != ModeTranslation || len(m.session.Frames) != 1 {
+		t.Fatal("chord upgrade replaced the audio session")
+	}
+	m.SetHandsFree()
+	if !m.State().Context.HandsFree {
+		t.Fatal("toggle release stopped recording")
+	}
+	h.startIssue = &Issue{Kind: IssueProvider, Service: IssueServiceRefinement, Message: "configure writing model"}
+	m.SwitchMode(ModeAskAnything)
+	if m.State().Phase != PhaseError || m.session != nil {
+		t.Fatal("mode upgrade bypassed provider setup check")
+	}
+}
+
 type fakeLive struct {
 	partials chan string
 	result   chan LiveOutcome
@@ -473,4 +495,49 @@ func TestRetryWithoutRetainedInputStartsFresh(t *testing.T) {
 		t.Fatalf("state = %+v, want starting hands-free", s)
 	}
 	m.Cancel()
+}
+
+func TestTypelessCountdownDefaultAndNativeStopHandoff(t *testing.T) {
+	if got := New(&fakeHandler{}, Options{}).opts.Countdown; got != 9*time.Minute {
+		t.Fatalf("default maximum: %s", got)
+	}
+	done := make(chan Completion, 1)
+	var m *Machine
+	m = New(&fakeHandler{}, Options{Countdown: time.Second, StopTimeout: time.Second, OnTimeout: func() {
+		id := m.State().Context.SessionID
+		ch := m.Finish()
+		m.MarkStopped(id)
+		if ch != nil {
+			done <- <-ch
+		}
+	}})
+	m.Dispatch(Event{Type: EventStart})
+	m.MarkStreaming()
+	m.PushPCM([]float32{.1, -.1}, m.State().Context.SessionID)
+	select {
+	case c := <-done:
+		if c.Err != nil || c.Result == nil {
+			t.Fatalf("timed result lost: %+v", c)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout never stopped/processed recording")
+	}
+	if m.State().Phase != PhaseIdle {
+		t.Fatalf("phase: %s", m.State().Phase)
+	}
+}
+
+func TestTranslationTargetSnapshotUpdatesOnlyBeforeProcessing(t *testing.T) {
+	m := newMachine(&fakeHandler{})
+	m.start(ModeTranslation, true)
+	m.UpdateSessionConfig(func(any) any { return "ja" })
+	if m.session.Config != "ja" {
+		t.Fatal("active target did not update")
+	}
+	m.Cancel()
+	called := false
+	m.UpdateSessionConfig(func(any) any { called = true; return "en" })
+	if called {
+		t.Fatal("changed inactive session")
+	}
 }

@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,55 @@ func TestStoreMissingFileReturnsDefaults(t *testing.T) {
 	got := NewStore(path).Get()
 	if !got.ShowInDock || got.Language != "en" {
 		t.Fatalf("missing file settings = %+v, want defaults", got)
+	}
+}
+
+type lockedCredStore struct {
+	*fakeCredStore
+	locked bool
+}
+
+func (s *lockedCredStore) Get(account string) (string, error) {
+	if s.locked {
+		return "", errors.New("keychain locked")
+	}
+	return s.fakeCredStore.Get(account)
+}
+
+func TestRemovedProviderDeletesCredentialsAndLockedReadsSurviveEdits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	creds := &lockedCredStore{fakeCredStore: &fakeCredStore{values: map[string]string{}}}
+	store := NewStoreWithCredentials(path, creds)
+	next := Defaults()
+	next.ServiceProviders.Profiles = []providers.Profile{{ID: "saved", APIKey: "secret"}}
+	if err := store.Save(next); err != nil {
+		t.Fatal(err)
+	}
+	creds.locked = true
+	locked := NewStoreWithCredentials(path, creds)
+	edited := locked.Get()
+	edited.Language = "zh-CN"
+	if len(locked.CredentialsUnavailable()) != 1 {
+		t.Fatal("missing locked-credential state")
+	}
+	if err := locked.Save(edited); err != nil {
+		t.Fatal(err)
+	}
+	if creds.values["profile.saved"] == "" {
+		t.Fatal("unrelated edit erased locked credentials")
+	}
+	creds.locked = false
+	reopened := NewStoreWithCredentials(path, creds)
+	edited = reopened.Get()
+	if edited.ServiceProviders.Profiles[0].APIKey != "secret" {
+		t.Fatal("credential could not be recovered")
+	}
+	edited.ServiceProviders.Profiles = nil
+	if err := reopened.Save(edited); err != nil {
+		t.Fatal(err)
+	}
+	if creds.values["profile.saved"] != "" {
+		t.Fatal("removed profile retained credentials")
 	}
 }
 

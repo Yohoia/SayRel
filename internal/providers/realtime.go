@@ -776,7 +776,7 @@ func qwenRealtimeConfig(p Profile, model string, req TranscriptionRequest) (stri
 
 // runRealtime mirrors transcribeRealtime's realtime branch for qwen-asr.
 func runRealtime(ctx context.Context, p Profile, model string, req TranscriptionRequest) (TranscriptionResult, error) {
-	url, headers, session, sampleRate, err := qwenRealtimeConfig(p, model, req)
+	url, headers, session, sampleRate, readyOnOpen, err := realtimeConfiguration(p, model, req)
 	if err != nil {
 		return TranscriptionResult{}, err
 	}
@@ -784,7 +784,7 @@ func runRealtime(ctx context.Context, p Profile, model string, req Transcription
 	if err != nil {
 		return TranscriptionResult{}, err
 	}
-	text, detectedLanguage, providerPolish, err := runSession(ctx, url, headers, session, audio, sampleRate, false)
+	text, detectedLanguage, providerPolish, err := runSession(ctx, url, headers, session, audio, sampleRate, readyOnOpen)
 	if err != nil {
 		return TranscriptionResult{}, err
 	}
@@ -794,6 +794,15 @@ func runRealtime(ctx context.Context, p Profile, model string, req Transcription
 // SupportsLiveTranscription mirrors supportsLiveTranscription for the
 // protocols implemented in this build (qwen-asr only).
 func SupportsLiveTranscription(p Profile, model string) bool {
+	if p.Protocol == "openai-realtime" || p.Protocol == "soniox" {
+		return true
+	}
+	if p.Protocol == "elevenlabs" {
+		return strings.Contains(model, "realtime")
+	}
+	if p.Protocol == "volcengine-asr" {
+		return model == "bigmodel" || model == "bigmodel_nostream" || model == "bigmodel_async"
+	}
 	if p.Protocol != "qwen-asr" {
 		return false
 	}
@@ -810,9 +819,9 @@ func StartLiveTranscription(ctx context.Context, p Profile, model string, req Tr
 	if ctx.Err() != nil {
 		return nil, providerError("Request cancelled")
 	}
-	url, headers, session, sampleRate, err := qwenRealtimeConfig(p, model, req)
+	url, headers, session, sampleRate, readyOnOpen, err := realtimeConfiguration(p, model, req)
 	if err != nil {
 		return nil, err
 	}
-	return openRealtimeTransport(ctx, url, headers, session, sampleRate, inputRate, false, p.ID, onPartial, onReady), nil
+	return openRealtimeTransport(ctx, url, headers, session, sampleRate, inputRate, readyOnOpen, p.ID, onPartial, onReady), nil
 }

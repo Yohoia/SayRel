@@ -314,7 +314,11 @@ func (l *LiveSession) pump() {
 				l.mu.Lock()
 				l.sealed = true
 				l.mu.Unlock()
-				if err := l.session.Finish(l.send); err != nil {
+				finish := l.session.Finish
+				if session, ok := l.session.(interface{ FinishLive(Send) error }); ok {
+					finish = session.FinishLive
+				}
+				if err := finish(l.send); err != nil {
 					l.fail(err)
 				}
 			}

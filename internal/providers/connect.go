@@ -56,11 +56,11 @@ var reModelsSuffix = regexp.MustCompile(`/(?:chat/completions|responses|messages
 // protocols: transcription profiles reuse their configured models, and
 // OpenAI-compatible refinement profiles fetch GET /models.
 func ListProviderModels(ctx context.Context, p Profile) ([]string, error) {
-	if p.Service == ServiceTranscription {
+	if p.Service == ServiceTranscription || p.Protocol == "azure-openai" {
 		return append([]string(nil), p.Models...), nil
 	}
 	if p.Protocol != "openai-chat" && p.Protocol != "openai-responses" {
-		return nil, providerError("Select a supported language model protocol")
+		return listOtherModels(ctx, p)
 	}
 
 	base, err := endpointURL(p.Endpoint, "/models")

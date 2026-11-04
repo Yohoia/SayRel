@@ -1,7 +1,6 @@
-// Package providers ports SayRel's provider layer to Go. Only the first
-// version's protocols are implemented: qwen-asr transcription and
-// openai-chat refinement. Shapes, fields, prompts and endpoints mirror
-// src/main/services/providers and src/shared/providers.
+// Package providers ports SayRel's provider catalog and protocol layer to Go.
+// Shapes, fields, prompts and endpoints mirror src/main/services/providers
+// and src/shared/providers.
 package providers
 
 import (
@@ -18,35 +17,36 @@ const (
 	ServiceRefinement    Service = "refinement"
 )
 
-// Profile mirrors the subset of ProviderProfile the first version uses.
+// Profile mirrors ProviderProfile.
 type Profile struct {
-	ID           string
-	PresetID     string
-	Name         string
-	Enabled      bool
-	Endpoint     string
-	APIKey       string
-	Models       []string
-	Service      Service
-	Protocol     string
-	ThinkingMode string // auto | enabled | disabled
-	AppID        string
-	AccessToken  string
-	ResourceID   string
-	APIVersion   string
+	ID             string   `json:"id"`
+	PresetID       string   `json:"presetId"`
+	Name           string   `json:"name"`
+	Enabled        bool     `json:"enabled"`
+	Endpoint       string   `json:"endpoint"`
+	APIKey         string   `json:"apiKey"`
+	Models         []string `json:"models"`
+	PreferredModel string   `json:"preferredModel,omitempty"`
+	Service        Service  `json:"service"`
+	Protocol       string   `json:"protocol"`
+	ThinkingMode   string   `json:"thinkingMode,omitempty"`
+	AppID          string   `json:"appId"`
+	AccessToken    string   `json:"accessToken"`
+	ResourceID     string   `json:"resourceId"`
+	APIVersion     string   `json:"apiVersion"`
 }
 
 // Selection mirrors ProviderSelection.
 type Selection struct {
-	ProviderID string
-	Model      string
+	ProviderID string `json:"providerId"`
+	Model      string `json:"model"`
 }
 
 // ServiceProviders mirrors the serviceProviders state.
 type ServiceProviders struct {
-	Profiles      []Profile
-	Transcription *Selection
-	Refinement    *Selection
+	Profiles      []Profile  `json:"profiles"`
+	Transcription *Selection `json:"transcription"`
+	Refinement    *Selection `json:"refinement"`
 }
 
 // SelectedProvider mirrors selectedProvider: returns the enabled profile and

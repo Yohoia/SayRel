@@ -26,21 +26,22 @@ const sampleRate = 16000
 
 // Config mirrors the subset of Settings the first-version flow consumes.
 type Config struct {
-	DictationMode         recording.Mode
-	AutoDetectLanguage    bool
-	TranscriptionLanguage string // "" mirrors null
-	PreferredLanguages    []string
-	PolishLevel           string // raw | light | strong
-	WritingStyle          string // neutral | formal | casual | concise
-	AutoPunctuation       bool
-	AddTrailingSpace      bool
-	CustomInstructions    string
-	SendFocusedAppContext bool
-	SendScreenContext     bool
-	HistoryEnabled        bool
-	SaveAudio             bool
-	DictionaryLearning    bool
-	Providers             providers.ServiceProviders
+	DictationMode             recording.Mode
+	AutoDetectLanguage        bool
+	TranslationTargetLanguage string
+	TranscriptionLanguage     string // "" mirrors null
+	PreferredLanguages        []string
+	PolishLevel               string // raw | light | strong
+	WritingStyle              string // neutral | formal | casual | concise
+	AutoPunctuation           bool
+	AddTrailingSpace          bool
+	CustomInstructions        string
+	SendFocusedAppContext     bool
+	SendScreenContext         bool
+	HistoryEnabled            bool
+	SaveAudio                 bool
+	DictionaryLearning        bool
+	Providers                 providers.ServiceProviders
 }
 
 // Clone returns a deep copy of the config slices so sessions do not share
@@ -133,21 +134,22 @@ func DefaultConfig(qwenAPIKey, deepseekAPIKey string) Config {
 // the settings store and the recording controller.
 func ConfigFromSettings(s settings.Settings) Config {
 	return Config{
-		DictationMode:         s.DictationMode,
-		AutoDetectLanguage:    s.AutoDetectLanguage,
-		TranscriptionLanguage: s.TranscriptionLanguage,
-		PreferredLanguages:    s.PreferredLanguages,
-		PolishLevel:           s.PolishLevel,
-		WritingStyle:          s.WritingStyle,
-		AutoPunctuation:       s.AutoPunctuation,
-		AddTrailingSpace:      s.AddTrailingSpace,
-		CustomInstructions:    s.CustomInstructions,
-		SendFocusedAppContext: s.SendFocusedAppContext,
-		SendScreenContext:     s.SendScreenContext,
-		HistoryEnabled:        s.HistoryEnabled,
-		SaveAudio:             s.SaveAudio,
-		DictionaryLearning:    s.DictionaryLearning,
-		Providers:             s.ServiceProviders,
+		DictationMode:             s.DictationMode,
+		AutoDetectLanguage:        s.AutoDetectLanguage,
+		TranscriptionLanguage:     s.TranscriptionLanguage,
+		TranslationTargetLanguage: s.TranslationTargetLanguage,
+		PreferredLanguages:        s.PreferredLanguages,
+		PolishLevel:               s.PolishLevel,
+		WritingStyle:              s.WritingStyle,
+		AutoPunctuation:           s.AutoPunctuation,
+		AddTrailingSpace:          s.AddTrailingSpace,
+		CustomInstructions:        s.CustomInstructions,
+		SendFocusedAppContext:     s.SendFocusedAppContext,
+		SendScreenContext:         s.SendScreenContext,
+		HistoryEnabled:            s.HistoryEnabled,
+		SaveAudio:                 s.SaveAudio,
+		DictionaryLearning:        s.DictionaryLearning,
+		Providers:                 s.ServiceProviders,
 	}
 }
 
@@ -168,12 +170,13 @@ type Learning interface {
 
 // Controller implements recording.Handler with the first-version providers.
 type Controller struct {
-	config   Config
-	insert   *insertion.Service
-	history  history.Sink
-	audio    AudioSink
-	learning Learning
-	seq      uint64
+	config       Config
+	configSource func() Config
+	insert       *insertion.Service
+	history      history.Sink
+	audio        AudioSink
+	learning     Learning
+	seq          uint64
 }
 
 // New returns a Controller bound to config and the insertion service.
@@ -208,17 +211,35 @@ func (c *Controller) NewID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-func (c *Controller) SnapshotConfig() any { return c.config.Clone() }
+// SetConfigSource refreshes the snapshot for each new session. Active
+// sessions retain their captured Config, as in the original state machine.
+func (c *Controller) SetConfigSource(source func() Config) { c.configSource = source }
+func (c *Controller) currentConfig() Config {
+	if c.configSource != nil {
+		return c.configSource().Clone()
+	}
+	return c.config.Clone()
+}
+func (c *Controller) SnapshotConfig() any { return c.currentConfig() }
 
 func (c *Controller) DefaultMode() recording.Mode {
-	if c.config.DictationMode == "" {
+	config := c.currentConfig()
+	if config.DictationMode == "" {
 		return recording.ModeVoiceTranscript
 	}
-	return c.config.DictationMode
+	return config.DictationMode
 }
 
 // StartIssue mirrors recordingSetupIssue for the wired modes.
 func (c *Controller) StartIssue(mode recording.Mode) *recording.Issue {
+	return c.StartIssueWithConfig(mode, c.currentConfig())
+}
+func (c *Controller) StartIssueWithConfig(mode recording.Mode, snapshot any) *recording.Issue {
+	config, ok := snapshot.(Config)
+	if !ok {
+		config = c.currentConfig()
+	}
+
 	services := []providers.Service{providers.ServiceTranscription}
 	if mode == recording.ModeTranslation || mode == recording.ModeAskAnything {
 		services = append(services, providers.ServiceRefinement)
@@ -232,7 +253,7 @@ func (c *Controller) StartIssue(mode recording.Mode) *recording.Issue {
 		if service == providers.ServiceRefinement {
 			issueService = recording.IssueServiceRefinement
 		}
-		profile, _, ok, err := providers.SelectedProvider(c.config.Providers, service)
+		profile, _, ok, err := providers.SelectedProvider(config.Providers, service)
 		if err == nil && ok && providers.ProviderConfigurationIssue(profile) == "" {
 			continue
 		}
@@ -284,7 +305,7 @@ func (a *liveAdapter) Result() <-chan recording.LiveOutcome {
 // BeginLive mirrors beginAsr: start a live transcription session when the
 // selected provider supports it, otherwise return nil.
 func (c *Controller) BeginLive(session *recording.Session) recording.LiveSession {
-	config := c.config
+	config := c.currentConfig()
 	if snap, ok := session.Config.(Config); ok {
 		config = snap
 	}
@@ -314,12 +335,12 @@ func (c *Controller) BeginLive(session *recording.Session) recording.LiveSession
 // process() for voice_transcript and voice_command. Empty transcripts yield a
 // nil result with no error, matching the original's null return.
 func (c *Controller) Process(ctx context.Context, session *recording.Session, input recording.Input) (*recording.Result, error) {
-	config := c.config
+	config := c.currentConfig()
 	if snap, ok := input.Config.(Config); ok {
 		config = snap
 	}
 
-	if input.Mode == recording.ModeTranslation || input.Mode == recording.ModeAskAnything || input.Mode == recording.ModeDesktopCommand {
+	if input.Mode == recording.ModeDesktopCommand {
 		return nil, fmt.Errorf("mode %s is not available in this build", input.Mode)
 	}
 
@@ -444,13 +465,24 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 	if rfErr != nil {
 		return nil, rfErr
 	}
-	if rfOK {
+	appContext := appcontext.Capture(appcontext.Config{
+		SendFocusedAppContext: config.SendFocusedAppContext,
+		SendScreenContext:     config.SendScreenContext,
+	})
+	if input.Mode == recording.ModeTranslation || input.Mode == recording.ModeAskAnything {
+		if !rfOK {
+			return nil, errors.New("Ask anything and translation require an available language model provider")
+		}
+		target := config.TranslationTargetLanguage
+		refined, err = providers.VoiceAction(ctx, rfProfile, rfModel, string(input.Mode), transcript.Text, target, appContext)
+		if err != nil {
+			return nil, err
+		}
+		refinement = &history.Refinement{Kind: "completed", ProviderID: rfProfile.ID, Model: rfModel, Changed: refined != transcript.Text}
+	} else if rfOK {
 		refinement = &history.Refinement{Kind: "completed", ProviderID: rfProfile.ID, Model: rfModel}
 		autoPunctuation := config.AutoPunctuation
-		appContext := appcontext.Capture(appcontext.Config{
-			SendFocusedAppContext: config.SendFocusedAppContext,
-			SendScreenContext:     config.SendScreenContext,
-		})
+
 		refineReq := providers.RefineRequest{
 			Transcript:      transcript.Text,
 			Mode:            string(input.Mode),
@@ -526,12 +558,19 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		})
 	}
 
+	selectedText := ""
+	if appContext != nil && appContext.FocusedInput != nil && !appContext.FocusedInput.IsSecure {
+		selectedText = appContext.FocusedInput.SelectedText
+	}
+
 	return &recording.Result{
-		ID:         session.ID,
-		Transcript: transcript.Text,
-		Refined:    refined,
-		Mode:       input.Mode,
-		DurationMs: input.DurationMs,
+		ID:           session.ID,
+		Transcript:   transcript.Text,
+		SelectedText: selectedText,
+		Refined:      refined,
+		Mode:         input.Mode,
+		DurationMs:   input.DurationMs,
+		Delivery:     string(delivery),
 	}, nil
 }
 

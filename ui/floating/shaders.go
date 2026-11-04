@@ -58,6 +58,62 @@ func Fragment(dst vec4, pos vec2) vec4 {
 }
 `)
 
+// Typeless's clipped 116×32 mode glow (blur 7px). The larger
+// indicator uses Zr's volume-reactive mountain instead of a static tint.
+var modeGlow = shader.MustCompile(`
+package main
+var Origin vec2
+var Size vec2
+var Color vec4
+var Volume float
+var Indicator float
+func Fragment(dst vec4, pos vec2) vec4 {
+ q := (pos-Origin)/Size
+ a := 0.0
+ if Indicator > 0.5 {
+  // Zr path: x 2..50, y 100..(95-volume*75), mirrored.
+  v := clamp(Volume,0.0,1.0)
+  x := 50.0-abs(q.x*100.0-50.0)
+  dx := 48.0*(0.2+v*0.6)
+  bend := 48.0*(0.6-v*0.55)
+  lo := 0.0
+  hi := 1.0
+  for i:=0;i<12;i++ {
+   t := (lo+hi)/2.0
+   u := 1.0-t
+   bx := u*u*u*2.0+3.0*u*u*t*(2.0+dx)+3.0*u*t*t*(50.0-bend)+t*t*t*50.0
+   if bx<x {lo=t} else {hi=t}
+  }
+  t := (lo+hi)/2.0
+  u := 1.0-t
+  peak := 95.0-v*75.0
+  ridge := (u*u*u*100.0+3.0*u*u*t*100.0+3.0*u*t*t*peak+t*t*t*peak)/100.0
+  // Gaussian edge falloff adapts the source's blur(7px).
+  edge := max((ridge-q.y)*Size.y,0.0)
+  a = exp(-edge*edge/98.0)
+
+ } else {
+  d := vec2((pos.x-Origin.x-Size.x/2.0)/58.0,(pos.y-Origin.y+9.0)/16.0)
+  a = exp(-dot(d,d)*1.8)*0.9
+ }
+ return vec4(Color.rgb*Color.a*a,Color.a*a)
+}
+`)
+
+func drawModeGlow(p *ui.Painter, r ui.Rect, mode string, volume float32, indicator bool) {
+	color := ui.RGBA(0, 163, 137, 1)
+	if mode == "translation" {
+		color = ui.RGBA(52, 107, 255, 1)
+	}
+	flag := float32(0)
+	if indicator {
+		flag = 1
+	}
+	p.Clip(r, 8, func() {
+		modeGlow.Draw(p, r, shader.Options{Uniforms: map[string]any{"Origin": []float32{r.X, r.Y}, "Size": []float32{r.W, r.H}, "Color": color, "Volume": volume, "Indicator": flag}})
+	})
+}
+
 // drawStartingGlow draws the blurred sweep inside the capsule's rounded clip.
 func drawStartingGlow(p *ui.Painter, r ui.Rect, now time.Time) {
 	cx := loadingSweepCenter(now, r)

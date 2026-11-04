@@ -15,15 +15,23 @@ var reTranscriptNewline = regexp.MustCompile(`\s*\n\s*`)
 // the original FloatingBarApp used by the voice_transcript / voice_command
 // modes: the capsule plus the live transcript partial.
 type Bar struct {
-	Status       Status
-	Countdown    string
-	Progress     float64
-	Bars         []float32
-	Partial      string
-	Issue        *Issue
-	ActionBusy   bool
-	ActionError  string
-	ShowHoverTip bool
+	Status           Status
+	Countdown        string
+	Progress         float64
+	Bars             []float32
+	Partial          string
+	Issue            *Issue
+	ActionBusy       bool
+	ActionError      string
+	ShowHoverTip     bool
+	Mode             string
+	Volume           float32
+	Shortcuts        [3]string
+	Languages        []Language
+	SelectedLanguage string
+	onLanguage       func(string) error
+	onAddLanguage    func()
+	languageOpen     bool
 
 	onAction    func()
 	onDismiss   func()
@@ -89,6 +97,7 @@ func (b *Bar) View(c *ui.Context) {
 	// native UI root otherwise paints the window theme's (white) background.
 	c.Root().Background(ui.Transparent)
 
+	b.setAlertRect(ui.Rect{})
 	m := MetricsFor(b.Status, b.Countdown != "")
 
 	background := capsuleBackground
@@ -104,8 +113,8 @@ func (b *Bar) View(c *ui.Context) {
 		if b.Status == StatusLongPressing {
 			b.longPressBubble(c)
 		}
-		if b.showTranscript() {
-			b.transcript(c)
+		if b.recordingModeVisible() {
+			b.modeIndicator(c)
 		}
 		if b.Status == StatusHover && b.ShowHoverTip {
 			b.hoverTooltip(c)
@@ -135,6 +144,19 @@ func (b *Bar) View(c *ui.Context) {
 				b.onPillClick()
 			}
 		}
+		capsule.Draw(func(p *ui.Painter, r ui.Rect) {
+			if b.recordingModeVisible() {
+				drawModeGlow(p, r, b.Mode, b.Volume, false)
+			}
+			if m.Refining {
+				inner := ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}
+				p.Clip(inner, inner.H/2, func() {
+					p.Fill(ui.Rect{X: inner.X, Y: inner.Y, W: inner.W * float32(b.Progress) / 100, H: inner.H}, progressFill, 0)
+				})
+				drawThinkingText(p, r, p.Now())
+				p.AnimationFrame()
+			}
+		})
 		capsule.Children(func() { b.content(c, m) })
 		if rect := capsule.Bounds(); rect.W > 0 && rect.H > 0 {
 			b.setPillRect(rect)
@@ -200,14 +222,32 @@ func (b *Bar) transcript(c *ui.Context) {
 // longPressBubble mirrors the long-pressing status bubble from App.tsx:
 // a paper card above the (hidden) capsule prompting tap-to-start/tap-to-stop.
 func (b *Bar) longPressBubble(c *ui.Context) {
-	ui.Box(c).Margin(0, 0, 12, 0).MaxWidth(360).Padding(8, 12).Radius(8).
-		Background(longPressBackground).
-		Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 94, 0.094)).
-		Shadow(0, 2, 4, 0, ui.RGBA(0, 0, 94, 0.047)).
-		Children(func() {
-			ui.Text(c, "Tap to start. Tap again to finish recording.").
-				FontSize(13).LineHeight(1.6).TextColor(longPressForeground)
+	card := ui.Column(c).Width(400).MinWidth(360).MaxWidth(440).Margin(0, 0, 14, 0).Padding(8).Radius(8).Border(1, alertBorder).Background(longPressBackground).
+		Shadow(0, 0, 20, 0, ui.RGBA(17, 17, 17, 0.15)).Shadow(0, 25, 30, 0, ui.RGBA(17, 17, 17, 0.25))
+	card.Children(func() {
+		ui.Row(c).FillWidth().Padding(8, 8, 0, 8).Gap(8).Center().Children(func() {
+			floatingLogo(c)
+			ui.Text(c, ft(c, "floating_bar__alert__do_not_hold_just_press__title")).FontSize(14).FixedLineHeight(16).FontWeight(500).TextColor(longPressForeground)
 		})
+		ui.Column(c).FillWidth().Padding(8).Gap(8).Children(func() {
+			ui.Row(c).FillWidth().Center().Gap(4).Children(func() {
+				ui.Text(c, ft(c, "floating_bar__alert__do_not_hold_just_press__desc_prefix")).FontSize(14).FixedLineHeight(22).TextColor(longPressForeground.Alpha(.7))
+				shortcutCaps(c, b.Shortcuts[0])
+				ui.Text(c, ft(c, "floating_bar__alert__do_not_hold_just_press__desc_suffix")).FontSize(14).FixedLineHeight(22).TextColor(longPressForeground.Alpha(.7))
+			})
+			ui.Column(c).FillWidth().Border(1, alertBorder).Radius(8).Clip().Background(ui.RGBA(119, 119, 119, .1)).Children(func() {
+				for i, key := range []string{"dictate", "translate", "ask_anything"} {
+					ui.Row(c).FillWidth().BorderWidth(float32(min(i, 1)), 0, 0, 0).BorderColor(alertBorder).Children(func() {
+						ui.Box(c).Width(138).Padding(8, 12).Children(func() {
+							ui.Text(c, ft(c, "floating_bar__alert__do_not_hold_just_press__table_"+key)).FontSize(14).FontWeight(500).TextColor(alertDescription)
+						})
+						ui.Row(c).Grow(1).Padding(8, 12).BorderWidth(0, 0, 0, 1).BorderColor(alertBorder).Children(func() { shortcutCaps(c, b.Shortcuts[i]) })
+					})
+				}
+			})
+		})
+	})
+	b.rememberAlert(card, c)
 }
 
 // hoverTooltip mirrors .floating-tooltip: the "Click to start dictating"
@@ -219,7 +259,7 @@ func (b *Bar) hoverTooltip(c *ui.Context) {
 		Shadow(0, 12, 16, -4, ui.RGBA(17, 17, 17, 0.10)).
 		Shadow(0, 0, 1, 0, tooltipForeground.Alpha(0.55)).
 		Children(func() {
-			ui.Text(c, "Click to start dictating").FontSize(12).LineHeight(18).TextColor(tooltipForeground)
+			ui.Text(c, ft(c, "microphone__voice_recording_control__tooltip__click_to_start")).FontSize(12).FixedLineHeight(18).TextColor(tooltipForeground)
 		})
 }
 
@@ -284,23 +324,23 @@ func (b *Bar) floatingAlert(c *ui.Context) {
 		Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: alertEase,
 			Enter: &ui.Motion{Y: 5, Opacity: 0, Scale: 0.98}})
 	card.Children(func() {
-		ui.Row(c).Fill().Gap(8).AlignItems(ui.Start).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
 			alertInfoIcon(c)
-			ui.Text(c, content.Title).Grow(1).FontSize(14).FontWeight(500).
+			ui.Text(c, fl(c, content.Title)).Grow(1).FontSize(14).FontWeight(500).
 				LineHeight(1.43).TextColor(alertTitle).TextAlign(ui.Center)
 			b.alertCloseButton(c)
 		})
-		ui.Text(c, content.Description).Padding(8, 0, 0, 0).FontSize(12).LineHeight(1.333).
+		ui.Text(c, fl(c, content.Description)).Padding(8, 0, 0, 0).FontSize(12).LineHeight(1.333).
 			TextColor(alertDescription).TextAlign(ui.Center)
 		if b.Issue.Kind == IssueProcessing && b.Issue.CanRetry {
-			ui.Text(c, RetainedText).Padding(8, 0, 0, 0).FontSize(12).LineHeight(1.333).
+			ui.Text(c, fl(c, RetainedText)).Padding(8, 0, 0, 0).FontSize(12).LineHeight(1.333).
 				TextColor(alertDescription).TextAlign(ui.Center)
 		}
 		if b.ActionError != "" {
 			ui.Text(c, b.ActionError).Padding(8, 0, 0, 0).FontSize(12).LineHeight(1.333).
 				TextColor(alertTitle).TextAlign(ui.Center)
 		}
-		ui.Row(c).Fill().Gap(8).AlignItems(ui.Center).Justify(ui.Center).Padding(16, 0, 0, 0).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Justify(ui.Center).Padding(16, 0, 0, 0).Children(func() {
 			b.alertActionButton(c, primaryActionLabel(b.ActionBusy, content.Action), true)
 			b.alertActionButton(c, CloseText, false)
 		})
@@ -319,8 +359,8 @@ func (b *Bar) floatingAlert(c *ui.Context) {
 func alertInfoIcon(c *ui.Context) {
 	ui.Box(c).Size(20, 20).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Stroke(ui.Rect{X: r.X + 2.5, Y: r.Y + 2.5, W: 15, H: 15}, infoIcon, 7.5, 1.5)
-		p.Line(r.X+10, r.Y+5.5, r.X+10, r.Y+10.5, 1.8, infoIcon)
-		p.Line(r.X+10, r.Y+13.5, r.X+10, r.Y+14, 1.8, infoIcon)
+		drawLine(p, r.X+10, r.Y+5.5, r.X+10, r.Y+10.5, 1.8, infoIcon)
+		drawLine(p, r.X+10, r.Y+13.5, r.X+10, r.Y+14, 1.8, infoIcon)
 	})
 }
 
@@ -329,8 +369,8 @@ func (b *Bar) alertCloseButton(c *ui.Context) {
 	btn := ui.ButtonBase(c).Size(20, 20).Radius(3)
 	btn.Children(func() {
 		ui.Box(c).Size(20, 20).Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Line(r.X+4, r.Y+4, r.X+16, r.Y+16, 1.5, alertClose)
-			p.Line(r.X+16, r.Y+4, r.X+4, r.Y+16, 1.5, alertClose)
+			drawLine(p, r.X+4, r.Y+4, r.X+16, r.Y+16, 1.5, alertClose)
+			drawLine(p, r.X+16, r.Y+4, r.X+4, r.Y+16, 1.5, alertClose)
 		})
 	})
 	if btn.Clicked() && b.onDismiss != nil {
@@ -350,7 +390,7 @@ func (b *Bar) alertActionButton(c *ui.Context, label string, primary bool) {
 	btn := ui.ButtonBase(c).AlignItems(ui.Center).Justify(ui.Center).MinHeight(32).
 		Padding(6, 12).Radius(3).Border(1, alertBorder).Background(face)
 	btn.Children(func() {
-		ui.Text(c, label).FontSize(13).LineHeight(1.38).TextColor(text)
+		ui.Text(c, fl(c, label)).FontSize(13).LineHeight(1.38).TextColor(text)
 	})
 	if btn.Clicked() {
 		if primary && b.onAction != nil {
@@ -378,7 +418,7 @@ func (b *Bar) content(c *ui.Context, m Metrics) {
 	case StatusRecording, StatusHandsFree:
 		b.recorder(c, m)
 	case StatusRecordingDictating, StatusHandsFreeDictating:
-		b.refining(c)
+		// The capsule painter fills the full inner border, before its content.
 	}
 }
 
@@ -431,11 +471,11 @@ func (b *Bar) action(c *ui.Context, finish bool) {
 			}
 			p.Fill(r, bg, 12)
 			if finish {
-				p.Line(r.X+6, r.Y+12, r.X+10, r.Y+16, 1.8, fg)
-				p.Line(r.X+10, r.Y+16, r.X+17, r.Y+8, 1.8, fg)
+				drawLine(p, r.X+6, r.Y+12, r.X+10, r.Y+16, 1.8, fg)
+				drawLine(p, r.X+10, r.Y+16, r.X+17, r.Y+8, 1.8, fg)
 			} else {
-				p.Line(r.X+8, r.Y+8, r.X+16, r.Y+16, 1.8, fg)
-				p.Line(r.X+16, r.Y+8, r.X+8, r.Y+16, 1.8, fg)
+				drawLine(p, r.X+8, r.Y+8, r.X+16, r.Y+16, 1.8, fg)
+				drawLine(p, r.X+16, r.Y+8, r.X+8, r.Y+16, 1.8, fg)
 			}
 		})
 	})
@@ -496,4 +536,11 @@ func (b *Bar) refining(c *ui.Context) {
 			p.AnimationFrame()
 		})
 	})
+}
+
+// Painter.Line only supports horizontal and vertical lines.
+func drawLine(p *ui.Painter, x0, y0, x1, y1, width float32, color ui.Color) {
+	path := ui.Path{}
+	path.MoveTo(x0, y0).LineTo(x1, y1)
+	p.StrokePath(&path, width, color)
 }

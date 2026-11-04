@@ -348,7 +348,7 @@ func joinParts(parts []string) string {
 // normalize/outputText step applied by TranscribeProfile.
 func Transcribe(ctx context.Context, p Profile, model string, req TranscriptionRequest) (TranscriptionResult, error) {
 	if p.Protocol != "qwen-asr" {
-		return TranscriptionResult{}, providerError("Select a supported transcription protocol")
+		return transcribeOther(ctx, p, model, req)
 	}
 	if req.SampleRate == 0 {
 		req.SampleRate = 16000

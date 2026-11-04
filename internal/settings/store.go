@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/yohoia/mygo-sayrel/internal/providers"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -36,11 +38,12 @@ type persisted struct {
 // electron-store semantics of the original settings module without the
 // keychain-encrypted credential envelopes yet.
 type Store struct {
-	path     string
-	creds    CredentialStore
-	mu       sync.Mutex
-	cache    *Settings
-	deviceID string
+	path        string
+	creds       CredentialStore
+	mu          sync.Mutex
+	cache       *Settings
+	deviceID    string
+	unavailable map[string]bool
 }
 
 // NewStore returns a Store backed by path. The parent directory is created
@@ -171,16 +174,23 @@ func (s *Store) hydrateCredentials(settings *Settings) {
 	if s.creds == nil {
 		return
 	}
+	s.unavailable = map[string]bool{}
 	for i := range settings.ServiceProviders.Profiles {
 		profile := &settings.ServiceProviders.Profiles[i]
 		raw, err := s.creds.Get(credentialAccount(profile.ID))
-		if err != nil || raw == "" {
+		if err != nil {
+			s.unavailable[profile.ID] = true
+			continue
+		}
+		if raw == "" {
 			continue
 		}
 		var creds profileCredentials
 		if json.Unmarshal([]byte(raw), &creds) == nil {
 			profile.APIKey = creds.APIKey
 			profile.AccessToken = creds.AccessToken
+		} else {
+			s.unavailable[profile.ID] = true
 		}
 	}
 }
@@ -192,6 +202,11 @@ func (s *Store) persistCredentials(settings Settings) error {
 	for _, profile := range settings.ServiceProviders.Profiles {
 		account := credentialAccount(profile.ID)
 		if profile.APIKey == "" && profile.AccessToken == "" {
+			// As in SayRel settings.ts, unrelated settings edits must not
+			// destroy credentials that could not be unlocked at startup.
+			if s.unavailable[profile.ID] {
+				continue
+			}
 			if err := s.creds.Delete(account); err != nil {
 				return err
 			}
@@ -207,8 +222,30 @@ func (s *Store) persistCredentials(settings Settings) error {
 		if err := s.creds.Set(account, string(raw)); err != nil {
 			return fmt.Errorf("save provider credentials: %w", err)
 		}
+		delete(s.unavailable, profile.ID)
+	}
+	if s.cache != nil {
+		for _, old := range s.cache.ServiceProviders.Profiles {
+			if !slices.ContainsFunc(settings.ServiceProviders.Profiles, func(p providers.Profile) bool { return p.ID == old.ID }) {
+				if err := s.creds.Delete(credentialAccount(old.ID)); err != nil {
+					return fmt.Errorf("remove provider credentials: %w", err)
+				}
+				delete(s.unavailable, old.ID)
+			}
+		}
 	}
 	return nil
+}
+
+func (s *Store) CredentialsUnavailable() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := []string{}
+	for id := range s.unavailable {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func newDeviceID() string {

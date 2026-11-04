@@ -194,11 +194,13 @@ type Input struct {
 
 // Result is the subset of VoiceFlowResult the machine hands back.
 type Result struct {
-	ID         string
-	Transcript string
-	Refined    string
-	Mode       Mode
-	DurationMs int64
+	ID           string
+	Transcript   string
+	SelectedText string
+	Refined      string
+	Delivery     string
+	Mode         Mode
+	DurationMs   int64
 }
 
 // Completion is the outcome of Finish.
@@ -229,8 +231,11 @@ type Handler interface {
 // Options tunes the machine; zero values fall back to the original defaults.
 type Options struct {
 	Handler     Handler
-	Countdown   time.Duration // max recording length; original 300s
+	Countdown   time.Duration // Typeless ze.MAX_DURATION_MS: 9 minutes
 	StopTimeout time.Duration // mic drain wait; original 15s
+	// OnTimeout stops/drains the native microphone and consumes completion.
+	// Without an adapter the machine finishes on its own.
+	OnTimeout func()
 }
 
 // Machine owns the single active recording session.
@@ -269,7 +274,7 @@ type stateListener struct {
 // New returns a Machine in the idle phase.
 func New(handler Handler, opts Options) *Machine {
 	if opts.Countdown == 0 {
-		opts.Countdown = 300 * time.Second
+		opts.Countdown = 9 * time.Minute
 	}
 	if opts.StopTimeout == 0 {
 		opts.StopTimeout = 15 * time.Second
@@ -284,6 +289,50 @@ func (m *Machine) State() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.state
+}
+
+// UpdateSessionConfig updates only an actively recording session. The
+// translation target popover can change its target before audio is submitted.
+func (m *Machine) UpdateSessionConfig(update func(any) any) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.session != nil && (m.state.Phase == PhaseStarting || m.state.Phase == PhaseRecording) {
+		m.session.Config = update(m.session.Config)
+	}
+}
+
+// SwitchMode ports recordingMachine.switchMode for a physical shortcut
+// chord upgrade (for example Fn -> Fn+Shift). Keep the same audio session.
+func (m *Machine) SwitchMode(mode Mode) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.disabled || m.session == nil || (m.state.Phase != PhaseStarting && m.state.Phase != PhaseRecording) {
+		return
+	}
+	var issue *Issue
+	if h, ok := m.handler.(interface{ StartIssueWithConfig(Mode, any) *Issue }); ok {
+		issue = h.StartIssueWithConfig(mode, m.session.Config)
+	} else {
+		issue = m.handler.StartIssue(mode)
+	}
+	if issue != nil {
+		m.releaseSessionLocked()
+		m.retryInput = nil
+		m.state = State{Phase: PhaseError, Context: Context{Mode: mode, Issue: issue, Error: issue.Message}}
+		return
+	}
+	m.session.Mode = mode
+	m.state.Context.Mode = mode
+}
+
+// SetHandsFree mirrors the toggle shortcut's release action. It does not
+// stop the microphone; the next shortcut press finishes the session.
+func (m *Machine) SetHandsFree() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.session != nil && (m.state.Phase == PhaseStarting || m.state.Phase == PhaseRecording) {
+		m.state.Context.HandsFree = true
+	}
 }
 
 // IsDisabled reports whether recording is disabled.
@@ -413,7 +462,7 @@ func (m *Machine) runCountdown(session *Session, done <-chan struct{}) {
 			if remaining < 0 {
 				remaining = 0
 			}
-			until := remaining - 30
+			until := remaining - 60
 			if until < 0 {
 				until = 0
 			}
@@ -431,7 +480,11 @@ func (m *Machine) runCountdown(session *Session, done <-chan struct{}) {
 			m.emitState()
 
 			if remaining == 0 {
-				m.Finish()
+				if m.opts.OnTimeout != nil {
+					m.opts.OnTimeout()
+				} else {
+					m.Finish()
+				}
 				return
 			}
 		}

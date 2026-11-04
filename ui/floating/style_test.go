@@ -22,8 +22,8 @@ func TestMetricsForStates(t *testing.T) {
 		{StatusStartingMicrophone, false, 54, 12, 6, 4, 1, true, false, false},
 		{StatusHandsFree, false, 116, 34, 4, 4, 1, false, false, true},
 		{StatusHandsFree, true, 156, 34, 4, 4, 1, false, false, true},
-		{StatusRecordingDictating, false, 82, 34, 4, 4, 1, false, true, false},
-		{StatusHandsFreeDictating, false, 116, 34, 6, 4, 1, false, true, true},
+		{StatusRecordingDictating, false, 92, 34, 4, 4, 1, false, true, false},
+		{StatusHandsFreeDictating, false, 92, 34, 4, 4, 1, false, true, true},
 	}
 	for _, tc := range cases {
 		m := MetricsFor(tc.status, tc.countdown)

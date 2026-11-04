@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"math"
 	"sync"
 	"sync/atomic"
@@ -46,10 +45,12 @@ type floatingUI struct {
 // floatingActions routes capsule clicks and hands-free controls to the
 // recording controller in main.
 type floatingActions struct {
-	start  func()
-	cancel func()
-	finish func()
-	retry  func()
+	start      func()
+	cancel     func()
+	finish     func()
+	retry      func()
+	providers  func(floating.IssueService)
+	microphone func()
 }
 
 // hoverTrack is the floating bar's pointer-hover bookkeeping, polled by
@@ -97,6 +98,7 @@ func newFloatingUI(actions floatingActions) *floatingUI {
 		},
 	)
 	go f.positionLoop()
+	f.hide()
 	return f
 }
 
@@ -115,6 +117,8 @@ func (f *floatingUI) setExpanded(v bool) {
 	f.reposition()
 	if v {
 		f.win.ShowInactive()
+	} else {
+		f.win.SetIgnoreMouseEvents(true)
 	}
 }
 
@@ -133,6 +137,16 @@ func (f *floatingUI) positionLoop() {
 // window stays click-through except while the cursor is over the alert card
 // or the capsule.
 func (f *floatingUI) updateMouseRegion() {
+	if !f.expanded.Load() {
+		cursor := mygo.Screen.CursorScreenPoint()
+		d := mygo.Screen.DisplayNearestPoint(cursor)
+		x, y, w, h := floatingBarBounds(d.WorkArea, true)
+		if f.idle.Load() && contains(ui.Rect{X: float32(w-40) / 2, Y: float32(h - 14), W: 40, H: 6}, cursor, x, y) {
+			f.setExpanded(true)
+			f.updateHover(true)
+		}
+		return
+	}
 	wx, wy := f.win.Position()
 	cursor := mygo.Screen.CursorScreenPoint()
 	alertRect := f.bar.AlertRect()
@@ -186,6 +200,9 @@ func (f *floatingUI) updateHover(over bool) {
 
 	if apply {
 		f.set(func(b *floating.Bar) { b.Status = status; b.ShowHoverTip = tip })
+		if !over {
+			f.collapseWhenIdle()
+		}
 	}
 }
 
@@ -225,7 +242,8 @@ func floatingBarBounds(area mygo.Rectangle, expanded bool) (x, y, w, h int) {
 // showIssue displays a structured recording issue through the FloatingAlert.
 func (f *floatingUI) showIssue(issue *floating.Issue) {
 	f.stopWaveform()
-	gen := f.gen.Add(1)
+	f.stopProgress()
+	f.gen.Add(1)
 	f.alertActive.Store(true)
 	f.idle.Store(false)
 	f.set(func(b *floating.Bar) {
@@ -236,11 +254,6 @@ func (f *floatingUI) showIssue(issue *floating.Issue) {
 		b.ActionError = ""
 	})
 	f.setExpanded(true)
-	time.AfterFunc(6*time.Second, func() {
-		if f.gen.Load() == gen {
-			f.hide()
-		}
-	})
 }
 
 // onAlertDismiss is the alert's close/cancel action: return to the idle bar.
@@ -248,13 +261,19 @@ func (f *floatingUI) onAlertDismiss() {
 	f.hide()
 }
 
-// onAlertAction is the alert's primary action. Its target (Providers Hub,
-// microphone settings or retry) needs M5 Hub and M2 retry, so it only logs
-// and dismisses for now.
+// Provider and microphone issues open their actual configuration screens.
 func (f *floatingUI) onAlertAction() {
 	issue := f.bar.Issue
 	if issue != nil {
 		switch {
+		case issue.Kind == floating.IssueProviderSetup && f.actions.providers != nil:
+			f.actions.providers(issue.Service)
+			f.hide()
+			return
+		case issue.Kind == floating.IssueMicrophone && f.actions.microphone != nil:
+			f.actions.microphone()
+			f.hide()
+			return
 		case issue.CanRetry && f.actions.retry != nil:
 			f.actions.retry()
 			return
@@ -263,12 +282,11 @@ func (f *floatingUI) onAlertAction() {
 			return
 		}
 	}
-	log.Println("floating alert primary action: Providers Hub / microphone settings not wired yet")
-	f.hide()
 }
 
 func (f *floatingUI) showStarting() {
 	f.stopWaveform()
+	f.stopProgress()
 	f.alertActive.Store(false)
 	f.idle.Store(false)
 	f.gen.Add(1)
@@ -301,7 +319,8 @@ func (f *floatingUI) showRecording(handsFree bool) {
 // key stays held.
 func (f *floatingUI) showLongPressing() {
 	f.stopWaveform()
-	f.alertActive.Store(false)
+	f.stopProgress()
+	f.alertActive.Store(true)
 	f.idle.Store(false)
 	f.gen.Add(1)
 	f.set(func(b *floating.Bar) {
@@ -358,19 +377,34 @@ func (f *floatingUI) showError(message string) {
 
 func (f *floatingUI) hide() {
 	f.stopWaveform()
+	f.stopProgress()
 	f.alertActive.Store(false)
 	f.gen.Add(1)
 	f.idle.Store(true)
+	f.hoverMu.Lock()
+	f.hover = hoverTrack{}
+	f.hoverMu.Unlock()
 	f.set(func(b *floating.Bar) {
 		b.Status = floating.StatusIdleHidden
 		b.Partial = ""
 		b.Issue = nil
 		b.Countdown = ""
 		b.ShowHoverTip = false
+		b.Mode = ""
 	})
-	// Keep the overlay expanded so the opacity-0 capsule remains hoverable;
-	// the original collapses to 1×1 only as an idle optimization. Clicking
-	// the capsule then starts a hands-free session.
+	f.collapseWhenIdle()
+}
+
+func (f *floatingUI) collapseWhenIdle() {
+	gen := f.gen.Load()
+	time.AfterFunc(250*time.Millisecond, func() {
+		f.hoverMu.Lock()
+		over := f.hover.over
+		f.hoverMu.Unlock()
+		if f.gen.Load() == gen && f.idle.Load() && !over {
+			f.setExpanded(false)
+		}
+	})
 }
 
 // setPartial stores the display-ready live transcript, keeping the last 240
@@ -380,7 +414,7 @@ func (f *floatingUI) setPartial(text string) {
 	f.set(func(b *floating.Bar) { b.Partial = text })
 }
 
-// setCountdown stores the MM:SS countdown shown during the final 30 seconds.
+// setCountdown stores the MM:SS countdown shown during the final minute.
 func (f *floatingUI) setCountdown(text string) {
 	f.set(func(b *floating.Bar) { b.Countdown = text })
 }
@@ -401,19 +435,31 @@ func (f *floatingUI) startWaveform() {
 	}
 	ch := make(chan struct{})
 	f.waveCh = ch
+	gen := f.gen.Load()
 	wave := floating.NewWaveform(38, 2, 2)
 	f.waveMu.Unlock()
 
 	go func() {
 		t := time.NewTicker(16 * time.Millisecond)
 		defer t.Stop()
+		started, lastVolume := time.Now(), time.Now()
+		volume := float32(0)
 		for {
 			select {
 			case <-ch:
 				return
 			case <-t.C:
 				bars := wave.Tick(time.Now(), float64(native.AudioBand()))
-				f.set(func(b *floating.Bar) { b.Bars = bars })
+				if time.Since(started) >= 100*time.Millisecond && time.Since(lastVolume) >= 30*time.Millisecond {
+					volume = floating.ModeVolume(volume, native.AudioLevel())
+					lastVolume = time.Now()
+				}
+				f.set(func(b *floating.Bar) {
+					if f.gen.Load() == gen {
+						b.Bars = bars
+						b.Volume = volume
+					}
+				})
 			}
 		}
 	}()
@@ -437,6 +483,7 @@ func (f *floatingUI) startProgress() {
 	}
 	ch := make(chan struct{})
 	f.progressCh = ch
+	gen := f.gen.Load()
 	f.progressMu.Unlock()
 
 	started := time.Now()
@@ -449,7 +496,11 @@ func (f *floatingUI) startProgress() {
 				return
 			case <-t.C:
 				p := floating.ProcessingProgress(time.Since(started).Seconds())
-				f.set(func(b *floating.Bar) { b.Progress = p })
+				f.set(func(b *floating.Bar) {
+					if f.gen.Load() == gen {
+						b.Progress = p
+					}
+				})
 			}
 		}
 	}()
