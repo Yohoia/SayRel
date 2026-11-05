@@ -3,8 +3,7 @@
 // The field set, defaults and merge behavior mirror
 // src/shared/settings.ts (and its src/shared/settingsControls.ts helpers).
 // Unlike the Electron original, this package only owns the data model and
-// normalization; persistence and keychain-backed provider credentials live
-// in the store layer added later in M4.
+// normalization; persistence and provider credentials live in the store layer.
 package settings
 
 import (

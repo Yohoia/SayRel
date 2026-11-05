@@ -1,15 +1,18 @@
 package native
 
-import "sync"
+import (
+	"fmt"
+	"sync"
+)
 
 var keychainOnce sync.Once
 var keychainErr error
 
 var (
-	keychainFreeString func(*byte)
-	keychainSetFn      func(service, account, value string) int32
-	keychainGetFn      func(service, account string) *byte
-	keychainDeleteFn   func(service, account string) int32
+	keychainFreeString  func(*byte)
+	keychainSetFn       func(service, account, value string) int32
+	keychainGetStatusFn func(service, account string, status *int32) *byte
+	keychainDeleteFn    func(service, account string) int32
 )
 
 func loadKeychain() error {
@@ -25,7 +28,7 @@ func loadKeychain() error {
 		}{
 			{"freeString", &keychainFreeString},
 			{"keychainSet", &keychainSetFn},
-			{"keychainGet", &keychainGetFn},
+			{"keychainGetStatus", &keychainGetStatusFn},
 			{"keychainDelete", &keychainDeleteFn},
 		} {
 			if err := l.sym(bind.fn, bind.name); err != nil {
@@ -54,7 +57,20 @@ func KeychainGet(service, account string) (string, error) {
 	if err := loadKeychain(); err != nil {
 		return "", err
 	}
-	return copyCString(keychainGetFn(service, account)), nil
+	var status int32
+	value := copyCString(keychainGetStatusFn(service, account, &status))
+	return keychainReadResult(value, status)
+}
+
+func keychainReadResult(value string, status int32) (string, error) {
+	switch status {
+	case 0:
+		return value, nil
+	case -25300: // errSecItemNotFound
+		return "", nil
+	default:
+		return "", fmt.Errorf("keychain read status %d", status)
+	}
 }
 
 // KeychainDelete removes a generic password. Missing items count as success.

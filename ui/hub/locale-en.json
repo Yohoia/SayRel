@@ -1,4 +1,5 @@
 {
+  "部分凭据无法读取或迁移。请重新输入标记服务商的凭据；若本地加密文件丢失，请先恢复备份。原有记录已保留。": "Some credentials could not be read or migrated. Re-enter credentials for the marked providers. If the local encryption key is missing, restore your backup first. Existing records have been retained.",
   "热力图": "Activity heatmap",
   "在您的Mac Dock中显示SayRel以便快速访问。": "Display SayRel in your Mac dock for quick access.",
   "文本润色": "Refinement",

@@ -57,7 +57,7 @@ func (a *App) providersPage(c *ui.Context, p palette) {
 	}
 	ui.Column(c).Gap(24).Children(func() {
 		if len(a.unavailableProviders) > 0 {
-			hubText(c, "部分凭据无法解锁。请解锁钥匙串并重新启动应用，或重新输入标记服务商的凭据。").FontSize(14).FixedLineHeight(20).TextColor(c.Theme().Danger).Wrap()
+			hubText(c, "部分凭据无法读取或迁移。请重新输入标记服务商的凭据；若本地加密文件丢失，请先恢复备份。原有记录已保留。").FontSize(14).FixedLineHeight(20).TextColor(c.Theme().Danger).Wrap()
 		}
 		pageHeading(c, p, "服务商", nil)
 		ui.Row(c).Gap(24).Children(func() {

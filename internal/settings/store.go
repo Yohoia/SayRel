@@ -12,13 +12,11 @@ import (
 	"sync"
 )
 
-// KeychainService is the generic-password service name under which provider
-// credentials are stored in the macOS keychain.
+// KeychainService identifies the old credentials, read only for migration.
 const KeychainService = "com.sayrel.app.credentials"
 
-// CredentialStore abstracts the macOS keychain so this package stays free of
-// the native layer. The concrete implementation lives in main and wraps the
-// KeychainHelper dylib.
+// CredentialStore separates provider secrets from ordinary settings. The app
+// uses encrypted SQLite with a local key; Keychain is a migration source only.
 type CredentialStore interface {
 	Get(account string) (string, error)
 	Set(account string, value string) error
@@ -27,16 +25,14 @@ type CredentialStore interface {
 
 // persisted mirrors the electron-store document used by the original
 // src/main/lib/settings.ts: a JSON object whose "settings" key holds the
-// sanitized settings. Provider credentials are not stored here; they belong
-// in the macOS keychain and are wired in a later M4 step.
+// sanitized settings. Provider credentials are not stored in this document.
 type persisted struct {
 	Settings Settings `json:"settings"`
 	DeviceID string   `json:"deviceId,omitempty"`
 }
 
 // Store loads and saves the full settings document as JSON, matching the
-// electron-store semantics of the original settings module without the
-// keychain-encrypted credential envelopes yet.
+// electron-store semantics of the original settings module.
 type Store struct {
 	path        string
 	creds       CredentialStore
@@ -53,7 +49,7 @@ func NewStore(path string) *Store {
 }
 
 // NewStoreWithCredentials returns a Store that hydrates and persists provider
-// credentials through creds (the macOS keychain) instead of the JSON document.
+// credentials through creds instead of the JSON document.
 func NewStoreWithCredentials(path string, creds CredentialStore) *Store {
 	return newStore(path, creds)
 }
@@ -91,8 +87,7 @@ func (s *Store) Get() Settings {
 
 // Save persists a runtime settings value. Provider API keys and access
 // tokens are stripped before writing, matching the original sanitized
-// persist path; callers are responsible for keeping credentials in the
-// keychain layer.
+// persist path; the configured credential store owns their persistence.
 func (s *Store) Save(next Settings) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

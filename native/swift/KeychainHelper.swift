@@ -57,6 +57,17 @@ public func keychainGet(
     _ servicePtr: UnsafePointer<CChar>?,
     _ accountPtr: UnsafePointer<CChar>?
 ) -> UnsafeMutablePointer<CChar>? {
+    return keychainGetStatus(servicePtr, accountPtr, nil)
+}
+
+/// Migration must distinguish a missing entry from a denied/locked read.
+@_cdecl("keychainGetStatus")
+public func keychainGetStatus(
+    _ servicePtr: UnsafePointer<CChar>?,
+    _ accountPtr: UnsafePointer<CChar>?,
+    _ statusPtr: UnsafeMutablePointer<Int32>?
+) -> UnsafeMutablePointer<CChar>? {
+    statusPtr?.pointee = Int32(errSecParam)
     guard let service = fromCString(servicePtr),
           let account = fromCString(accountPtr) else { return nil }
 
@@ -69,9 +80,13 @@ public func keychainGet(
     ]
     var result: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
-    guard status == errSecSuccess,
-          let data = result as? Data,
-          let value = String(data: data, encoding: .utf8) else { return nil }
+    statusPtr?.pointee = Int32(status)
+    guard status == errSecSuccess else { return nil }
+    guard let data = result as? Data,
+          let value = String(data: data, encoding: .utf8) else {
+        statusPtr?.pointee = Int32(errSecDecode)
+        return nil
+    }
     return strdup(value)
 }
 

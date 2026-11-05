@@ -1,5 +1,12 @@
 # Swift helper changes
 
+## 2026-11-05 — Local encrypted credentials migration
+
+- `KeychainHelper.swift`: added `keychainGetStatus`, retaining the old ABI.
+  Return the actual OSStatus so one-time migration distinguishes a missing
+  entry from a denied, locked, or invalid read. New saves use local encrypted
+  SQLite; existing Keychain entries are retained as backups.
+
 This directory starts as a verbatim copy of SayRel's `swift/` helpers so the
 rewrite can reuse the same native capabilities. Track every deviation from
 the upstream files here for easy diffing.

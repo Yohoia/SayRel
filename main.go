@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 	updaternative "github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
+	"github.com/yohoia/mygo-sayrel/internal/credentials"
 	"github.com/yohoia/mygo-sayrel/internal/flow"
 	"github.com/yohoia/mygo-sayrel/internal/history"
 	"github.com/yohoia/mygo-sayrel/internal/insertion"
@@ -42,29 +43,13 @@ var dockIcon []byte
 // to the insertion.Backend interface used by internal/insertion.
 type nativeInsertBackend struct{}
 
-// keychainCredentials adapts native.Keychain* to the settings.CredentialStore
-// interface used by internal/settings, keeping internal packages free of the
-// native layer.
-type keychainCredentials struct {
+// Read old credentials once for migration; never write/delete Keychain items.
+type legacyKeychainCredentials struct {
 	service string
 }
 
-func (k keychainCredentials) Get(account string) (string, error) {
+func (k legacyKeychainCredentials) Get(account string) (string, error) {
 	return native.KeychainGet(k.service, account)
-}
-
-func (k keychainCredentials) Set(account string, value string) error {
-	if code := native.KeychainSet(k.service, account, value); code != 0 {
-		return fmt.Errorf("keychain set status %d", code)
-	}
-	return nil
-}
-
-func (k keychainCredentials) Delete(account string) error {
-	if code := native.KeychainDelete(k.service, account); code != 0 {
-		return fmt.Errorf("keychain delete status %d", code)
-	}
-	return nil
 }
 
 func (nativeInsertBackend) InputAvailable() bool { return native.InputAvailable() }
@@ -379,10 +364,17 @@ func main() {
 		var settingsStore *settings.Store
 		var audioSink flow.AudioSink
 		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
-			settingsStore = settings.NewStoreWithCredentials(
-				filepath.Join(dir, "settings.json"),
-				keychainCredentials{service: settings.KeychainService},
-			)
+			vault, err := credentials.Open(filepath.Join(dir, "credentials"), legacyKeychainCredentials{service: settings.KeychainService})
+			var credentialStore settings.CredentialStore
+			if err != nil {
+				log.Println("credentials:", err)
+				// Never fall back to plaintext, Keychain, or a new key on failure.
+				credentialStore = unavailableCredentials{err: err}
+			} else {
+				credentialStore = vault
+				mygo.App.OnQuit(func() { vault.Close() })
+			}
+			settingsStore = settings.NewStoreWithCredentials(filepath.Join(dir, "settings.json"), credentialStore)
 			audioSink = audioFileSink{dir: filepath.Join(dir, "recordings")}
 			store, err := history.Open(context.Background(), filepath.Join(dir, "sayrel.db"))
 			if err != nil {
