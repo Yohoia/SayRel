@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -8,6 +9,48 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yohoia/mygo-sayrel/internal/history"
 )
+
+// Typeless sy1 uses filter:blur inside an overflow:hidden keycap, rather
+// than an outer box-shadow. Check the rendered pixels on both key widths.
+func TestHomeShortcutAccentStaysInsideKeycap(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, accent := range []string{"translate", "askAnything"} {
+			t.Run(fmt.Sprintf("dark=%v/%s", dark, accent), func(t *testing.T) {
+				render := func(accent string) *ui.Tester {
+					a := NewApp()
+					tt := ui.NewTester(func(c *ui.Context) {
+						p := paletteFor(c.Theme().Dark)
+						ui.Column(c).Fill().Padding(20).Background(p.backgroundTopLayer).Children(func() {
+							a.homeShortcutRow(c, p, shortcutCard{label: "Shortcut", accelerator: "Fn+LeftShift", accent: accent}, true, 680)
+						})
+					}, 720, 110)
+					tt.SetDark(dark)
+					tt.Frame()
+					return tt
+				}
+				plain, tinted := render(""), render(accent)
+				baseline, actual := plain.Image(), tinted.Image()
+				for _, key := range []string{"Fn", "Left Shift"} {
+					r, ok := tinted.Find(key)
+					if !ok {
+						t.Fatalf("missing key %q", key)
+					}
+					x := int(r.X + r.W/2)
+					bottom := int(r.Y + r.H + (shortcutPillSize-r.H)/2)
+					for y := bottom + 1; y <= bottom+10; y++ {
+						if actual.RGBAAt(x, y) != baseline.RGBAAt(x, y) {
+							t.Errorf("%s accent leaks below keycap at (%d,%d)", key, x, y)
+							break
+						}
+					}
+					if actual.RGBAAt(x, bottom-3) == baseline.RGBAAt(x, bottom-3) {
+						t.Errorf("%s missing blurred color inside bottom edge", key)
+					}
+				}
+			})
+		}
+	}
+}
 
 // Keep the shortcuts and sidebar while showing an empty activity calendar.
 func TestHomeLayoutAndActions(t *testing.T) {

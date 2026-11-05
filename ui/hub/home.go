@@ -161,27 +161,36 @@ func (a *App) homeShortcutRow(c *ui.Context, p palette, sc shortcutCard, last bo
 		ui.Row(c).Grow(1).Shrink(0).Gap(12).AlignItems(ui.Center).Children(func() {
 			for _, key := range strings.Split(sc.accelerator, "+") {
 				key = homeKeyLabel(key)
-				pill := ui.Box(c).Height(shortcutPillSize).Radius(6).Center().Clip().Shrink(0).
+				short := len([]rune(key)) <= 2
+				pill := ui.Grid(c).Columns(1).Height(shortcutPillSize).Radius(6).Center().Clip().Shrink(0).
 					Background(p.backgroundMain).BorderWidth(1).BorderColor(p.textPrimary)
-				if len([]rune(key)) <= 2 {
+				if short {
 					pill.Width(shortcutPillSize)
-				} else {
-					pill.Padding(0, 6)
-				}
-				if sc.accent != "" {
-					accent := ui.RGBA(52, 107, 255, 0.5)
-					if sc.accent == "askAnything" {
-						accent = ui.RGBA(0, 163, 124, 0.5)
-					}
-					if c.Theme().Dark {
-						accent.A = 153
-					}
-					pill.Draw(func(painter *ui.Painter, r ui.Rect) {
-						painter.Shadow(ui.Rect{X: r.X, Y: r.Y + r.H - 4, W: r.W, H: 8}, 0, 0, 0, 11, 0, accent)
-					})
 				}
 				pill.Children(func() {
-					hubText(c, key).FontSize(16).FixedLineHeight(20).FontWeight(590).TextColor(p.textPrimary)
+					// sy1: an 8px strip, 4px below the key, blurred by 5.5px.
+					// Keep it in a clipped child: custom Draw runs before Clip,
+					// and an outer Shadow leaves the strip's rectangle unpainted.
+					if sc.accent != "" {
+						accent := ui.RGBA(52, 107, 255, 0.5)
+						if sc.accent == "askAnything" {
+							accent = ui.RGBA(0, 163, 124, 0.5)
+						}
+						if c.Theme().Dark {
+							accent.A = 153
+						}
+						// Overlap the background and label in one grid cell so the
+						// label paints last, as sy1's z-index:1 does.
+						ui.Box(c).ColumnStart(1).RowStart(1).Fill().PassThrough().Children(func() {
+							ui.Box(c).Absolute().Left(-1).Right(-1).Bottom(-4).Height(8).
+								Background(accent).Blur(5.5).PassThrough()
+						})
+					}
+					label := hubText(c, key).ColumnStart(1).RowStart(1).TextAlign(ui.Center).
+						FontSize(16).FixedLineHeight(20).FontWeight(590).TextColor(p.textPrimary)
+					if !short {
+						label.Padding(0, 6)
+					}
 				})
 			}
 		})

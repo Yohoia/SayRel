@@ -152,3 +152,9 @@ git diff --check
 ## 热力图改回 Typeless（2026-11-05）
 
 按用户要求撤销上一条 SayRel 热力图方案，改回 Typeless 34 周热力图与“更早/较近”翻页，详见 `docs/home-statistics.md`。无历史记录时首页仍显示热力图。
+
+## 首页快捷键底部色带修正（2026-11-05）
+
+对照 Typeless `DgIickWL.mjs` 的 `sy1`，将外阴影改为按键内部的 8px 色带，底部偏移 -4px、Gaussian blur 5.5px，受圆角裁剪，文字绘制在色带上方。此前 `Painter.Shadow` 会排除中间矩形，且自定义绘制先于元素的子级裁剪执行，造成截图中的白色矩形底块和外溢光晕。
+
+像素回归覆盖浅深色、蓝色/绿色、短键/长键：边框外与无色带基准一致，边框内保留模糊颜色。`go test ./ui/hub -count=1` 通过。
