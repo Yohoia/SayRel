@@ -42,6 +42,7 @@ func (f *fakeDictionary) RemoveDictionary(_ context.Context, id string) error {
 
 type fakeHistory struct {
 	records map[string]*history.Record
+	updated chan struct{}
 }
 
 func (f *fakeHistory) Get(_ context.Context, id string) (*history.Record, error) {
@@ -57,6 +58,9 @@ func (f *fakeHistory) Upsert(_ context.Context, in history.UpsertInput) error {
 	}
 	if in.ModeMeta != nil {
 		f.records[in.ID].ModeMeta = in.ModeMeta
+	}
+	if f.updated != nil {
+		f.updated <- struct{}{}
 	}
 	return nil
 }
@@ -103,7 +107,7 @@ func TestAcceptSuggestionExpired(t *testing.T) {
 
 func TestTrackInsertedDictationLearnsOnEnter(t *testing.T) {
 	dict := &fakeDictionary{}
-	hist := &fakeHistory{records: map[string]*history.Record{
+	hist := &fakeHistory{updated: make(chan struct{}, 1), records: map[string]*history.Record{
 		"h1": {ID: "h1", ModeMeta: []byte(`{}`)},
 	}}
 
@@ -175,6 +179,13 @@ func TestTrackInsertedDictationLearnsOnEnter(t *testing.T) {
 	}
 
 	// The final edited text must have been written back into history meta.
+	// Suggestions are published before history is written. Wait for that
+	// separate asynchronous write before inspecting the test double.
+	select {
+	case <-hist.updated:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for history update")
+	}
 	if rec := hist.records[historyID]; rec == nil || !strings.Contains(string(rec.ModeMeta), "今天天气不错") {
 		t.Fatalf("history meta not written: %+v", hist.records)
 	}
