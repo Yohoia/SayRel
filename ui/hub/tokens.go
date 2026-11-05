@@ -44,14 +44,13 @@ const (
 	contentMinWidth = 540
 	// Home jO/ry1/fO/Jj1. Column widths use the original CSS clamps in
 	// home.go, rather than freezing one viewport's computed dimensions.
-	statsRailWidth        = 186
-	statsRailPad          = 8
-	shortcutPillSize      = 30
-	bannerWidth           = 162
-	bannerMinHeight       = 96
-	bannerArrowSize       = 26
-	viewAllButtonHeight   = 32
-	versionFooterReserved = 82
+	statsRailWidth      = 186
+	statsRailPad        = 8
+	shortcutPillSize    = 30
+	bannerWidth         = 162
+	bannerMinHeight     = 96
+	bannerArrowSize     = 26
+	viewAllButtonHeight = 32
 
 	// Page title jM1 (:165214): Prompt 36/40 weight 500. The home page
 	// title uses yM1 (:165233): Prompt 48/54 weight 500.

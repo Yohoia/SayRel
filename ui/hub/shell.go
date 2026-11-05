@@ -82,13 +82,13 @@ func (a *App) navItem(c *ui.Context, p palette, route Route, label string, icon 
 	}
 }
 
-// bottomMenu is df1: a thin divider, then account on the left and
-// contact/settings/help on the right, each a 32×32 Ba icon button.
+// bottomMenu keeps Typeless df1 settings/help buttons and places the
+// version/update controls on their left, as requested for this local edition.
 func (a *App) bottomMenu(c *ui.Context, p palette) {
 	ui.Box(c).Height(1).Background(p.borderThin).Margin(2, 0)
-	ui.Row(c).Justify(ui.SpaceBetween).Children(func() {
-		ui.Box(c).Grow(1)
-		ui.Row(c).Children(func() {
+	ui.Row(c).AlignItems(ui.End).Gap(8).Children(func() {
+		a.versionFooter(c, p)
+		ui.Row(c).Shrink(0).Children(func() {
 			a.iconButton(c, p, "settings", "设置", referenceIcons["settings"], func() { a.OpenMenu(MenuSettings) })
 			a.iconButton(c, p, "help", "探索功能、帮助中心和版本说明", referenceIcons["help"], func() { a.OpenMenu(MenuHelp) })
 		})
@@ -137,9 +137,6 @@ func (a *App) main(c *ui.Context, p palette) {
 				}
 			})
 		})
-		if a.route == RouteHome {
-			a.versionFooter(c, p)
-		}
 	})
 }
 
@@ -153,36 +150,21 @@ func (a *App) homePage(c *ui.Context, p palette) {
 	a.homePageV2(c, p)
 }
 
-// versionFooter is Jj1, fixed over the main pane and aligned with the stats
-// rail. It keeps 32px of fade above the text and 14px below it.
+// versionFooter retains Jj1 typography and action in the fixed sidebar footer.
+// Its placement follows the user's override, rather than the home stats rail.
 func (a *App) versionFooter(c *ui.Context, p palette) {
-	width, _ := c.Size()
-	left, gap := homeColumnSizes(width)
-	// Jj1 anchors to the actual sidebar rectangle. In narrow windows that
-	// sidebar is beyond the viewport; pinning to the visible right edge
-	// instead would cover heatmap cells and navigation controls.
-	ui.Box(c).Absolute().Left(contentPadX + left + gap).Bottom(0).Width(statsRailWidth).
-		Height(versionFooterReserved).PassThrough().Children(func() {
-		ui.Box(c).Absolute().Left(0).Right(0).Top(0).Height(32).
-			LinearGradient(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-				{Color: ui.RGBA(0, 0, 0, 0), At: 0},
-				{Color: p.backgroundMain, At: 0.26},
-			}}).PassThrough()
-		footer := ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).AlignItems(ui.End).
-			Padding(0, 0, 14, 0).Gap(4).Background(p.backgroundMain)
-		footer.Children(func() {
-			hubText(c, localized(c, "版本")+" v"+a.version).FontSize(12).FixedLineHeight(18).FontWeight(400).
+	ui.Column(c).Grow(1).AlignItems(ui.Start).Gap(4).Children(func() {
+		hubText(c, localized(c, "版本")+" v"+a.version).FontSize(12).FixedLineHeight(18).FontWeight(400).
+			TextColor(p.textTertiary)
+		button := ui.ButtonBase(c.Key("sidebar-check-updates")).Padding(0).
+			Background(ui.RGBA(0, 0, 0, 0)).Label(localized(c, "检查更新"))
+		button.Children(func() {
+			hubText(c, "检查更新").FontSize(12).FixedLineHeight(18).FontWeight(400).Underline().
 				TextColor(p.textTertiary)
-			button := ui.ButtonBase(c.Key("home-check-updates")).Padding(0).
-				Background(ui.RGBA(0, 0, 0, 0)).Label(localized(c, "检查更新"))
-			button.Children(func() {
-				hubText(c, "检查更新").FontSize(12).FixedLineHeight(18).FontWeight(400).Underline().
-					TextColor(p.textTertiary)
-			})
-			if button.Clicked() && a.onCheckUpdates != nil {
-				a.onCheckUpdates()
-			}
 		})
+		if button.Clicked() && a.onCheckUpdates != nil {
+			a.onCheckUpdates()
+		}
 	})
 }
 

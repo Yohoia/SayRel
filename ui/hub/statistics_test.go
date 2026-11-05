@@ -128,8 +128,8 @@ func TestInsightsNavigationAndScreenshots(t *testing.T) {
 		tt.SetSize(750, 520)
 		tt.Frame()
 		tt.Advance(time.Second)
-		if footer, ok := tt.Find("版本 v0.1.0"); ok && footer.X < 750 {
-			t.Fatal("narrow-window footer overlays statistics instead of following sidebar")
+		if footer, ok := tt.Find("版本 v0.1.0"); !ok || footer.X >= sidebarWidth || footer.Y < 400 || footer.Y+footer.H > 520 {
+			t.Fatalf("narrow-window footer must stay in bottom-left sidebar: %+v", footer)
 		}
 		save(t, os.Getenv("SAYREL_SHOTS"), "insights-small-"+mode, tt)
 		tt.SetSize(1080, 750)

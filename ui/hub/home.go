@@ -126,7 +126,7 @@ func (a *App) homePageV2(c *ui.Context, p palette) {
 				})
 			ui.Box(c).Width(columnGap).Shrink(0)
 			ui.Column(c).Width(statsRailWidth).Shrink(0).
-				Padding(12, 0, versionFooterReserved, 0).Gap(24).Children(func() {
+				Padding(12, 0, 0, 0).Gap(24).Children(func() {
 				if a.statistics.hadActivity {
 					a.homeInsightsSidebar(c, p)
 				} else {
