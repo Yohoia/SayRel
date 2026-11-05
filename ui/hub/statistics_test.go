@@ -241,9 +241,8 @@ func TestSayrelActivityDayDetailsAndKeyboard(t *testing.T) {
 		t.Fatal("today's recording cell missing")
 	}
 	pixel := tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))
-	expected := sayrelActivityColorForTest(2)
-	if pixel.R != expected.R || pixel.G != expected.G || pixel.B != expected.B {
-		t.Fatalf("today is not colored: %v want %v", pixel, expected)
+	if pixel.B <= pixel.R || pixel.B <= pixel.G || pixel.R >= 230 {
+		t.Fatalf("today is not colored with Typeless blue token: %v", pixel)
 	}
 	if err := tt.Click(today); err != nil {
 		t.Fatal(err)
@@ -262,8 +261,4 @@ func TestSayrelActivityDayDetailsAndKeyboard(t *testing.T) {
 	tt.Move(20, 20)
 	tt.Frame()
 	save(t, os.Getenv("SAYREL_SHOTS"), "home-sayrel-today", tt)
-}
-
-func sayrelActivityColorForTest(level int) ui.Color {
-	return ui.RGBA(52, 107, 255, 1).Alpha([]float32{.04, .12, .30, .55, 1}[level]).Over(paletteFor(false).backgroundTopLayer)
 }

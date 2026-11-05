@@ -47,11 +47,10 @@ func sayrelActivityCells(activity history.ActivityStatistics) []heatmapCell {
 	return cells
 }
 
-// CSS color-mix percentages from SayRel home.css; surfaces and accent use
-// the surrounding Typeless theme so the transplanted component fits the app.
+// The calendar layout comes from SayRel, while cell colors use Typeless's
+// extracted accent tokens (decorate1/2/3 and hover) for each appearance.
 func sayrelActivityColor(c *ui.Context, p palette, level int) ui.Color {
-	accent := heatmapColor(c, p, 4)
-	return accent.Alpha([]float32{.04, .12, .30, .55, 1}[level]).Over(p.backgroundTopLayer)
+	return heatmapColor(c, p, level)
 }
 
 func activityDayDescription(locale, key string, count int) string {
