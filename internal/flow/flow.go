@@ -334,7 +334,7 @@ func (c *Controller) BeginLive(session *recording.Session) recording.LiveSession
 // Process mirrors the transcribe → refine → insert tail of the original
 // process() for voice_transcript and voice_command. Empty transcripts yield a
 // nil result with no error, matching the original's null return.
-func (c *Controller) Process(ctx context.Context, session *recording.Session, input recording.Input) (*recording.Result, error) {
+func (c *Controller) Process(ctx context.Context, session *recording.Session, input recording.Input) (result *recording.Result, processErr error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -347,22 +347,39 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		return nil, fmt.Errorf("mode %s is not available in this build", input.Mode)
 	}
 
-	historyEnabled := config.HistoryEnabled && c.history != nil
-	if historyEnabled {
+	historyEnabled := (config.HistoryEnabled || session.HistoryRetry) && c.history != nil
+	defer func() {
+		if processErr == nil || !session.HistoryRetry || session.HistoryRefinement {
+			return
+		}
+		cleanup := context.Background()
+		if c.requireHistory(cleanup, session.ID) != nil {
+			return
+		}
+		status := history.StatusFailed
+		if ctx.Err() != nil {
+			status = history.StatusCancelled
+		}
+		_ = c.writeHistory(cleanup, session, history.UpsertInput{ID: session.ID, Status: history.Str(status)})
+	}()
+
+	if historyEnabled && !session.HistoryRefinement {
 		mode := string(input.Mode)
 		duration := float64(input.DurationMs)
-		_ = c.history.Upsert(ctx, history.UpsertInput{
+		if err := c.writeHistory(ctx, session, history.UpsertInput{
 			ID:       session.ID,
 			Status:   history.Str(history.StatusProcessing),
 			Mode:     &mode,
 			Duration: &duration,
-		})
+		}); err != nil {
+			return nil, err
+		}
 	}
 
 	// Save the recording before transcription, mirroring the original's
 	// transcribe(): encode when there is audio and (history + saveAudio) is
 	// enabled, then persist through the audio sink and record its path.
-	if historyEnabled && config.SaveAudio && len(input.PCM) > 0 && c.audio != nil {
+	if historyEnabled && config.SaveAudio && !session.HistoryRetry && len(input.PCM) > 0 && c.audio != nil {
 		ogg, err := audio.EncodeOpus(input.PCM, sampleRate, 1, 32000)
 		if err != nil {
 			return nil, err
@@ -377,46 +394,56 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		_ = c.history.Upsert(ctx, history.UpsertInput{ID: session.ID, AudioLocalPath: &file})
+		_ = c.writeHistory(ctx, session, history.UpsertInput{ID: session.ID, AudioLocalPath: &file})
 	}
 
-	txProfile, txModel, ok, err := providers.SelectedProvider(config.Providers, providers.ServiceTranscription)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, errors.New("Configure and select a default transcription model in Providers first")
-	}
-
-	txReq := providers.TranscriptionRequest{
-		PCM:            input.PCM,
-		SampleRate:     sampleRate,
-		DurationMs:     input.DurationMs,
-		Language:       recognitionLanguage(config),
-		Languages:      config.PreferredLanguages,
-		Dictionary:     session.Dictionary,
-		Mode:           string(input.Mode),
-		ProviderPolish: input.Mode == recording.ModeVoiceTranscript && config.PolishLevel != "raw",
-	}
-	transcript := providers.TranscriptionResult{}
+	transcript := providers.TranscriptionResult{Text: input.Transcript, DetectedLanguage: input.DetectedLanguage, Provider: "saved-transcript"}
+	txProfile, txModel := providers.Profile{}, "saved-transcript"
 	liveOK := false
-	if session.Live != nil {
-		select {
-		case out := <-session.Live.Result():
-			if out.Err == nil {
-				transcript = providers.TranscriptionResult{Text: out.Transcript, DetectedLanguage: out.DetectedLanguage, Provider: out.Provider}
-				liveOK = true
-			}
-		case <-ctx.Done():
-			return nil, ctx.Err()
+	var err error
+	if input.Kind != recording.InputTranscript {
+		inputRate := input.SampleRate
+		if inputRate <= 0 {
+			inputRate = sampleRate
 		}
-	}
-	if !liveOK {
-		var err error
-		transcript, err = providers.TranscribeProfile(ctx, txProfile, txModel, txReq, true)
+		var ok bool
+		txProfile, txModel, ok, err = providers.SelectedProvider(config.Providers, providers.ServiceTranscription)
 		if err != nil {
 			return nil, err
 		}
+		if !ok {
+			return nil, errors.New("Configure and select a default transcription model in Providers first")
+		}
+
+		txReq := providers.TranscriptionRequest{
+			PCM:            input.PCM,
+			SampleRate:     inputRate,
+			DurationMs:     input.DurationMs,
+			Language:       recognitionLanguage(config),
+			Languages:      config.PreferredLanguages,
+			Dictionary:     session.Dictionary,
+			Mode:           string(input.Mode),
+			ProviderPolish: input.Mode == recording.ModeVoiceTranscript && config.PolishLevel != "raw",
+		}
+		if session.Live != nil {
+			select {
+			case out := <-session.Live.Result():
+				if out.Err == nil {
+					transcript = providers.TranscriptionResult{Text: out.Transcript, DetectedLanguage: out.DetectedLanguage, Provider: out.Provider}
+					liveOK = true
+				}
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if !liveOK {
+			var err error
+			transcript, err = providers.TranscribeProfile(ctx, txProfile, txModel, txReq, true)
+			if err != nil {
+				return nil, err
+			}
+		}
+
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -442,19 +469,26 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		ProviderPolish:   transcript.ProviderPolish,
 	}
 
-	if historyEnabled {
+	if saved, ok := input.Asr.(*history.Asr); input.Kind == recording.InputTranscript && ok && saved != nil {
+		asr = saved
+	} else if input.Kind == recording.InputTranscript {
+		asr.Path = "saved"
+	}
+	if historyEnabled && input.Kind != recording.InputTranscript {
 		interim := transcript.Text
-		_ = c.history.Upsert(ctx, history.UpsertInput{
+		if err := c.writeHistory(ctx, session, history.UpsertInput{
 			ID:          session.ID,
 			RefinedText: &interim,
 			ModeMeta:    marshalMeta(history.Meta{Transcript: transcript.Text, DetectedLanguage: transcript.DetectedLanguage, Asr: asr}),
-		})
+		}); err != nil {
+			return nil, err
+		}
 	}
 
 	if transcript.Text == "" {
 		if historyEnabled {
 			empty := ""
-			_ = c.history.Upsert(ctx, history.UpsertInput{
+			_ = c.writeHistory(ctx, session, history.UpsertInput{
 				ID:          session.ID,
 				Status:      history.Str(history.StatusCompleted),
 				RefinedText: &empty,
@@ -471,10 +505,19 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 	if rfErr != nil {
 		return nil, rfErr
 	}
-	appContext := appcontext.Capture(appcontext.Config{
-		SendFocusedAppContext: config.SendFocusedAppContext,
-		SendScreenContext:     config.SendScreenContext,
-	})
+	var appContext *providers.ContextSnapshot
+	if session.HistoryRetry {
+		appContext, _ = input.Context.(*providers.ContextSnapshot)
+	} else {
+		appContext = appcontext.Capture(appcontext.Config{
+			SendFocusedAppContext: config.SendFocusedAppContext,
+			SendScreenContext:     config.SendScreenContext,
+		})
+	}
+
+	if input.Kind == recording.InputTranscript && !rfOK {
+		return nil, errors.New("Choose a default writing model in Providers before retrying refinement.")
+	}
 	if input.Mode == recording.ModeTranslation || input.Mode == recording.ModeAskAnything {
 		if !rfOK {
 			return nil, errors.New("Ask anything and translation require an available language model provider")
@@ -504,7 +547,7 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		if text, refineErr := providers.Refine(ctx, rfProfile, rfModel, refineReq); refineErr == nil {
 			refined = text
 			refinement.Changed = refined != transcript.Text
-		} else if ctx.Err() != nil {
+		} else if ctx.Err() != nil || session.HistoryRefinement {
 			return nil, refineErr
 		} else {
 			refinement.Kind = "fallback"
@@ -517,7 +560,7 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 	var insertionOutcome *insertion.Outcome
 	delivery := insertion.DeliveryCard
 	addTrailingSpace := config.AddTrailingSpace
-	if input.Mode != recording.ModeAskAnything {
+	if input.Mode != recording.ModeAskAnything && !session.HistoryRetry {
 		learningEnabled := config.DictionaryLearning && c.learning != nil &&
 			input.Mode == recording.ModeVoiceTranscript && asr.Kind == "final"
 		var learningBefore *insertion.InputSnapshot
@@ -550,6 +593,11 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if session.HistoryRetry {
+		if err := c.requireHistory(ctx, session.ID); err != nil {
+			return nil, err
+		}
+	}
 	if historyEnabled {
 		finalMeta := history.Meta{
 			Transcript:       transcript.Text,
@@ -567,12 +615,16 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 				Error:        insertionOutcome.Error,
 			}
 		}
-		_ = c.history.Upsert(ctx, history.UpsertInput{
-			ID:          session.ID,
-			Status:      history.Str(history.StatusCompleted),
-			RefinedText: &refined,
-			ModeMeta:    marshalMeta(finalMeta),
-		})
+		contextJSON, _ := json.Marshal(appContext)
+		var storedContext *string
+		if !session.HistoryRefinement {
+			storedContext = history.Str(string(contextJSON))
+		}
+		if err := c.writeHistory(ctx, session, history.UpsertInput{
+			AudioContext: storedContext, ID: session.ID, Status: history.Str(history.StatusCompleted), RefinedText: &refined, ModeMeta: marshalMeta(finalMeta), DebugInfo: history.Str(""),
+		}); err != nil {
+			return nil, err
+		}
 	}
 
 	selectedText := ""

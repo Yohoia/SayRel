@@ -118,6 +118,10 @@ type App struct {
 	historyTab              int
 	historyScroll           ui.ScrollState
 	historyHasMore          bool
+	historyActions          HistoryActions
+	historyWork             historyWorkState
+	playback                historyPlayback
+	historyDetail           *history.Record
 	answerDialog            bool
 	answer                  *AnswerView
 	dictionaryTab           int
@@ -201,6 +205,9 @@ func (a *App) commitSettings() error {
 			return err
 		}
 	}
+	if !a.settings.HistoryEnabled || a.settings.HistoryRetentionDays != a.savedSettings.HistoryRetentionDays {
+		a.StopHistoryPlayback()
+	}
 	a.savedSettings = cloneSettingsView(a.settings)
 	a.settingsError = ""
 	return nil
@@ -253,6 +260,7 @@ func (a *App) Route() Route { return a.route }
 
 // SetRoute selects the sidebar page and closes the settings modal.
 func (a *App) SetRoute(route Route) {
+	a.StopHistoryPlayback()
 	a.closeModal()
 	a.route = route
 	a.modalOpen = false
@@ -302,6 +310,7 @@ func (a *App) Show() {
 // Hide keeps the app in the menu bar while the window is closed, matching
 // the tray-resident SayRel behavior.
 func (a *App) Hide() {
+	a.StopHistoryPlayback()
 	if a.win != nil {
 		a.win.Hide()
 	}

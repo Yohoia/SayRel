@@ -156,16 +156,18 @@ type LiveSession interface {
 
 // Session mirrors the original Session fields used by the machine core.
 type Session struct {
-	ID           string
-	StartedAt    time.Time
-	Mode         Mode
-	Frames       [][]float32
-	Config       any
-	Stopped      bool
-	StoppedAt    time.Time
-	AsrRequestID string
-	Dictionary   []string
-	Live         LiveSession
+	ID                string
+	StartedAt         time.Time
+	Mode              Mode
+	Frames            [][]float32
+	Config            any
+	Stopped           bool
+	StoppedAt         time.Time
+	AsrRequestID      string
+	Dictionary        []string
+	Live              LiveSession
+	HistoryRetry      bool
+	HistoryRefinement bool
 
 	stopCh   chan struct{}
 	stopOnce sync.Once
@@ -184,12 +186,16 @@ const (
 
 // Input is what the processor receives once capture has stopped.
 type Input struct {
-	Kind       InputKind
-	PCM        []float32
-	Mode       Mode
-	DurationMs int64
-	Context    any
-	Config     any
+	Kind             InputKind
+	PCM              []float32
+	Mode             Mode
+	DurationMs       int64
+	Context          any
+	Config           any
+	SampleRate       int
+	Transcript       string
+	DetectedLanguage string
+	Asr              any // saved ASR metadata, interpreted by the processing handler
 }
 
 // Result is the subset of VoiceFlowResult the machine hands back.
@@ -398,6 +404,8 @@ func (m *Machine) Dispatch(e Event) <-chan Completion {
 
 // Start begins a session. It mirrors the original start: a no-op when
 // disabled, when a session is active, or during a long press.
+func (m *Machine) Start(mode Mode, handsFree bool) string { return m.start(mode, handsFree) }
+
 func (m *Machine) start(mode Mode, handsFree bool) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -688,6 +696,48 @@ func (m *Machine) runRetry(s *Session, input Input, ch chan Completion) {
 	}
 	m.complete(s, result)
 	ch <- Completion{Result: result}
+}
+
+// RetryHistory mirrors retryHistory: reserve the recording machine before
+// loading saved input, use current settings, and never start a microphone.
+func (m *Machine) RetryHistory(id string, refine bool) (<-chan Completion, error) {
+	h, ok := m.handler.(interface {
+		PrepareHistoryRetry(context.Context, string, bool, any) (Input, error)
+	})
+	if !ok {
+		return nil, errors.New("History retry is unavailable")
+	}
+	m.mu.Lock()
+	if m.session != nil || m.disabled {
+		m.mu.Unlock()
+		return nil, errors.New("Wait for the current recording to finish processing")
+	}
+	s := m.newSession(ModeVoiceTranscript)
+	s.ID, s.HistoryRetry, s.HistoryRefinement = id, true, refine
+	m.session, m.retryInput = s, nil
+	m.state = State{Phase: PhaseFinishing, Context: Context{SessionID: id, Mode: s.Mode}}
+	ch := make(chan Completion, 1)
+	s.finishCh = ch
+	m.mu.Unlock()
+	go func() {
+		input, err := h.PrepareHistoryRetry(s.ctx, id, refine, s.Config)
+		if err != nil {
+			m.fail(s, err)
+			ch <- Completion{Err: err}
+			return
+		}
+		m.mu.Lock()
+		if m.session != s || s.ctx.Err() != nil {
+			m.mu.Unlock()
+			ch <- Completion{Err: context.Canceled}
+			return
+		}
+		s.Mode = input.Mode
+		m.state.Context.Mode = input.Mode
+		m.mu.Unlock()
+		m.runRetry(s, input, ch)
+	}()
+	return ch, nil
 }
 
 // Finish transitions to finishing and runs the pipeline. It returns a

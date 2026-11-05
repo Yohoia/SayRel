@@ -1,0 +1,119 @@
+package flow
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"strings"
+
+	"github.com/yohoia/mygo-sayrel/internal/audio"
+	"github.com/yohoia/mygo-sayrel/internal/history"
+	"github.com/yohoia/mygo-sayrel/internal/providers"
+	"github.com/yohoia/mygo-sayrel/internal/recording"
+)
+
+type historyReader interface {
+	Get(context.Context, string) (*history.Record, error)
+}
+
+func (c *Controller) writeHistory(ctx context.Context, session *recording.Session, in history.UpsertInput) error {
+	if session.HistoryRetry {
+		writer, ok := c.history.(interface {
+			UpdateExisting(context.Context, history.UpsertInput) error
+		})
+		if !ok {
+			return errors.New("History retry is unavailable")
+		}
+		return writer.UpdateExisting(ctx, in)
+	}
+	return c.history.Upsert(ctx, in)
+}
+
+func (c *Controller) requireHistory(ctx context.Context, id string) error {
+	reader, ok := c.history.(historyReader)
+	if !ok {
+		return errors.New("History is unavailable")
+	}
+	row, err := reader.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if row == nil {
+		return errors.New("This recording is no longer available")
+	}
+	return nil
+}
+
+// PrepareHistoryRetry ports recordingMachine.retryHistory. Metadata and
+// context come from the original recording, models from the current snapshot.
+func (c *Controller) PrepareHistoryRetry(ctx context.Context, id string, refine bool, snapshot any) (recording.Input, error) {
+	reader, ok := c.history.(historyReader)
+	if !ok {
+		return recording.Input{}, errors.New("History is unavailable")
+	}
+	row, err := reader.Get(ctx, id)
+	if err != nil {
+		return recording.Input{}, err
+	}
+	if row == nil {
+		return recording.Input{}, errors.New("This recording is no longer available")
+	}
+	config, ok := snapshot.(Config)
+	if !ok {
+		config = c.currentConfig()
+	}
+	var meta history.Meta
+	_ = json.Unmarshal(row.ModeMeta, &meta)
+	if refine && row.Mode != string(recording.ModeVoiceTranscript) {
+		return recording.Input{}, errors.New("Only saved dictations can be refined again")
+	}
+	if refine && strings.TrimSpace(meta.Transcript) == "" {
+		return recording.Input{}, errors.New("No original transcript is available for this dictation")
+	}
+	input := recording.Input{Kind: recording.InputAudio, Mode: recording.Mode(row.Mode), DurationMs: int64(row.Duration), Config: config, Context: savedRetryContext(row.AudioContext, config)}
+	refinementOnly := (refine || meta.Refinement != nil && meta.Refinement.Kind == "fallback") && strings.TrimSpace(meta.Transcript) != ""
+	if refinementOnly {
+		p, _, selected, err := providers.SelectedProvider(config.Providers, providers.ServiceRefinement)
+		if err != nil || !selected || providers.ProviderConfigurationIssue(p) != "" {
+			return recording.Input{}, errors.New("Choose a default writing model in Providers before retrying refinement.")
+		}
+		input.Kind, input.Transcript, input.DetectedLanguage, input.Asr = recording.InputTranscript, meta.Transcript, meta.DetectedLanguage, meta.Asr
+		return input, nil
+	}
+	if row.AudioLocalPath == "" {
+		return recording.Input{}, errors.New("No audio was saved for this recording, so it cannot be retried")
+	}
+	f, err := os.Open(row.AudioLocalPath)
+	if err != nil {
+		return recording.Input{}, errors.New("The saved audio file is no longer available")
+	}
+	defer f.Close()
+	input.PCM, input.SampleRate, err = audio.DecodeOpusMono(ctx, f)
+	if err != nil {
+		return recording.Input{}, err
+	}
+	return input, nil
+}
+
+// Source retryContext honors current privacy switches and never captures
+// whatever happens to be focused while the user is browsing history.
+func savedRetryContext(raw string, config Config) *providers.ContextSnapshot {
+	if !config.SendFocusedAppContext {
+		return nil
+	}
+	var saved *providers.ContextSnapshot
+	if json.Unmarshal([]byte(raw), &saved) != nil || saved == nil {
+		return nil
+	}
+	secure := saved.FocusedInput != nil && saved.FocusedInput.IsSecure
+	if secure {
+		saved.FocusedInput.SelectedText = ""
+		saved.FocusedInput.ValuePreview = ""
+	}
+	if !config.SendScreenContext || secure {
+		saved.VisibleText = ""
+		saved.ScreenContent = ""
+	}
+	return saved
+}

@@ -203,13 +203,23 @@ func (s *Store) migrate(ctx context.Context) error {
 // Upsert mirrors upsertHistory: insert a PROCESSING row on first write and
 // merge non-nil fields into the existing row afterwards.
 func (s *Store) Upsert(ctx context.Context, in UpsertInput) error {
+	return s.upsert(ctx, in, false)
+}
+
+// UpdateExisting is the retry write path: concurrent deletion must never
+// cause a completed request to insert the recording again.
+func (s *Store) UpdateExisting(ctx context.Context, in UpsertInput) error {
+	return s.upsert(ctx, in, true)
+}
+
+func (s *Store) upsert(ctx context.Context, in UpsertInput, existingOnly bool) error {
 	existing, found, err := s.get(ctx, in.ID)
 	if err != nil {
 		return err
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if found {
-		_, err = s.db.Execute(ctx, `UPDATE history_v2 SET
+		result, err := s.db.Execute(ctx, `UPDATE history_v2 SET
 			status = ?, mode = ?, refined_text = ?, duration = ?, audio_local_path = ?,
 			audio_metadata = ?, app_version = ?, mic_device = ?, mic_device_info = ?,
 			client_metadata = ?, mode_meta = ?, debug_info = ?, audio_context = ?, updated_at = ?
@@ -230,7 +240,13 @@ func (s *Store) Upsert(ctx context.Context, in UpsertInput) error {
 			now,
 			in.ID,
 		)
+		if err == nil && existingOnly && result.Changes == 0 {
+			return errors.New("This recording is no longer available")
+		}
 		return err
+	}
+	if existingOnly {
+		return errors.New("This recording is no longer available")
 	}
 	_, err = s.db.Execute(ctx, `INSERT INTO history_v2 (
 			id, status, mode, refined_text, duration, created_at, updated_at,

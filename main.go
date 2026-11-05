@@ -137,6 +137,7 @@ type recordingController struct {
 	feedbackConfig    func() settings.Settings
 	onResult          func(*recording.Result)
 	configureFloating func(recording.Mode)
+	beforeCapture     func()
 	generation        atomic.Uint64
 
 	sessionMu sync.Mutex
@@ -153,19 +154,22 @@ func (rc *recordingController) start(handsFree bool) {
 }
 
 func (rc *recordingController) startMode(mode recording.Mode, handsFree bool) {
-	rc.generation.Add(1)
-	event := recording.Event{Type: recording.EventPress, Mode: mode}
-	if handsFree {
-		event.Type = recording.EventStart
-	}
-	rc.machine.Dispatch(event)
-	if state := rc.machine.State(); state.Phase == recording.PhaseError {
-		rc.floatUI.showIssue(recordingIssueToFloating(state.Context.Issue))
-		return
-	}
-	id := rc.machine.State().Context.SessionID
+	// sessionController.sync opens audio only for a newly starting session.
+	// A rejected start must not reuse a saved/finishing session's ID.
+	id := rc.machine.Start(mode, handsFree)
 	if id == "" {
+		if state := rc.machine.State(); state.Phase == recording.PhaseError {
+			rc.floatUI.showIssue(recordingIssueToFloating(state.Context.Issue))
+		}
 		return
+	}
+	state := rc.machine.State()
+	if state.Phase != recording.PhaseStarting || state.Context.SessionID != id {
+		return
+	}
+	rc.generation.Add(1)
+	if rc.beforeCapture != nil {
+		rc.beforeCapture()
 	}
 	rc.sessionMu.Lock()
 	rc.sessionID = id
@@ -646,10 +650,25 @@ func main() {
 				controller.finish()
 			}
 		}})
+		if historyStore != nil {
+			hubApp.SetHistoryActions(hub.HistoryActions{
+				OpenAudio:   func(id string) (io.ReadSeekCloser, error) { return historyStore.OpenAudio(context.Background(), id) },
+				ExportAudio: func(id, title string) (bool, error) { return exportHistoryAudio(historyStore, hubWin, id, title) },
+				Retry: func(id string, refine bool) error {
+					completion, err := machine.RetryHistory(id, refine)
+					if err != nil {
+						return err
+					}
+					return (<-completion).Err
+				},
+			})
+		}
+		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { machine.Cancel(); hubApp.StopHistoryPlayback() })
 		controller = &recordingController{
-			machine:   machine,
-			micDevice: func() string { return settingsStore.Get().MicDevice },
-			feedback:  newRecordingFeedback(), feedbackConfig: settingsStore.Get,
+			machine:       machine,
+			beforeCapture: func() { mygo.RunOnMain(hubApp.StopHistoryPlayback) },
+			micDevice:     func() string { return settingsStore.Get().MicDevice },
+			feedback:      newRecordingFeedback(), feedbackConfig: settingsStore.Get,
 		}
 		floatUI := newFloatingUI(floatingActions{
 			start:  func() { controller.start(true) },

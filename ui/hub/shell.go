@@ -6,6 +6,7 @@ import "github.com/egoist/mygo/ui"
 // title-bar drag strip across the top, the sidebar drawer, and the main
 // pane on background.main, with the settings modal above everything.
 func (a *App) View(c *ui.Context) {
+	a.collectHistoryActions()
 	c.SetTheme(Theme(c.Theme().Dark))
 	p := paletteFor(c.Theme().Dark)
 	if a.micTesting && a.micLevelFn != nil {
@@ -28,6 +29,7 @@ func (a *App) View(c *ui.Context) {
 	a.languagePicker(c, p)
 	a.featureTour(c, p)
 	a.answerDialogView(c, p)
+	a.historyDetails(c, p)
 	a.confirmationDialog(c, p)
 }
 

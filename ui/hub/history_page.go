@@ -18,11 +18,12 @@ func (a *App) historyPage(c *ui.Context, p palette) {
 	ui.Column(c).Grow(1).Gap(12).Children(func() {
 		pageHeading(c, p, "历史记录", func() {
 			compactIcon(c, p, "history-actions", "更多", "more").Menu(func(m *ui.Menu) {
-				if m.Item(localized(c, "删除所有")).Disabled(len(a.records) == 0).Chosen() {
+				if m.Item(localized(c, "删除所有")).Disabled(len(a.records) == 0 || a.historyWork.id != "").Chosen() {
 					a.confirm("删除所有历史记录？", "您所有的本地历史记录将被永久删除，无法恢复。", "删除所有", func() error {
 						if a.library == nil {
 							return nil
 						}
+						a.StopHistoryPlayback()
 						_, err := a.library.Clear(context.Background())
 						return err
 					})
@@ -31,6 +32,13 @@ func (a *App) historyPage(c *ui.Context, p palette) {
 		})
 		ui.Column(c).Grow(1).Gap(16).Children(func() {
 			a.historyPrivacyPanel(c, p)
+			if a.historyWork.message != "" {
+				color := p.textSecondary
+				if a.historyWork.err {
+					color = c.Theme().Danger
+				}
+				hubText(c, a.historyWork.message).FontSize(14).TextColor(color).Wrap()
+			}
 			previousTab := a.historyTab
 			sourceTabs(c, p, "history-tab-", &a.historyTab, []string{"全部", "听写", "问任何问题"}, nil)
 			if a.historyTab != previousTab {
@@ -144,48 +152,113 @@ func historyLabel(c *ui.Context, p palette, icon, label string) {
 }
 
 func (a *App) historyRecord(c *ui.Context, p palette, r history.Record) {
-	row := ui.Row(c.Key("history-"+r.ID)).Padding(8, 12).Gap(12).AlignItems(ui.Start)
-	if row.Hovered() {
-		row.Background(p.fillHover)
-	}
-	row.Children(func() {
-		at, _ := time.Parse(time.RFC3339Nano, r.CreatedAt)
-		hubText(c, at.Local().Format("03:04 PM")).Width(52).Padding(4, 0, 0, 0).FontSize(12).FixedLineHeight(20).TextColor(p.textTertiary)
-		text, color := r.RefinedText, p.textPrimary
-		if r.Status == history.StatusFailed {
-			text = "转录失败"
-			color = c.Theme().Danger
-		} else if r.Status == history.StatusCancelled {
-			text = "已取消"
-			color = p.textTertiary
-		} else if text == "" {
-			text = "未检测到语音"
-			color = p.textTertiary
+	ui.Column(c.Key("history-" + r.ID)).Children(func() {
+		row := ui.Row(c).Padding(8, 12).Gap(12).AlignItems(ui.Start)
+		if row.Hovered() {
+			row.Background(p.fillHover)
 		}
-		hubText(c, text).Grow(1).Basis(0).Padding(4, 0).FontSize(14).FixedLineHeight(22).TextColor(color).Wrap().Selectable()
-		ui.Row(c).Shrink(0).Children(func() {
-			if (r.Mode == "ask_anything" || r.Mode == "voice_command") && r.RefinedText != "" {
-				if pillButton(c, p, "view-answer-"+r.ID, "查看答案", false).BorderWidth(0).Clicked() {
-					var meta history.Meta
-					_ = json.Unmarshal(r.ModeMeta, &meta)
-					a.answer = NewAnswerView(AnswerPayload{UserPrompt: meta.Transcript, Answer: r.RefinedText}, func() { a.answerDialog = false })
-					a.answerDialog = true
+		row.Children(func() {
+			at, _ := time.Parse(time.RFC3339Nano, r.CreatedAt)
+			hubText(c, at.Local().Format("03:04 PM")).Width(60).Shrink(0).MaxLines(1).Padding(4, 0, 0, 0).FontSize(12).FixedLineHeight(20).TextColor(p.textTertiary)
+			var meta history.Meta
+			_ = json.Unmarshal(r.ModeMeta, &meta)
+			busy := a.historyWork.id != ""
+			hasAudio := historyAudioExists(r)
+			text, color := r.RefinedText, p.textPrimary
+			if r.Status == history.StatusFailed {
+				text = "转录失败"
+				color = c.Theme().Danger
+			} else if r.Status == history.StatusCancelled {
+				text = "已取消"
+				color = p.textTertiary
+			} else if text == "" {
+				text = "未检测到语音"
+				color = p.textTertiary
+			}
+			if a.historyWork.id == r.ID {
+				if a.historyWork.kind == "refine" || a.historyWork.kind == "retry" && meta.Refinement != nil && meta.Refinement.Kind == "fallback" {
+					text = "正在重新润写…"
+				} else if a.historyWork.kind == "retry" {
+					text = "正在重新处理音频…"
 				}
 			}
-			if compactIcon(c, p, "copy-"+r.ID, "复制转录", "copy").Clicked() {
-				c.WriteClipboard(r.RefinedText)
-			}
-			compactIcon(c, p, "more-"+r.ID, "更多操作", "more").Menu(func(m *ui.Menu) {
-				if m.Item(localized(c, "删除转录")).Chosen() {
-					a.confirm("删除转录？", "此转录将被永久删除，无法恢复。", "删除", func() error {
-						if a.library == nil {
-							return nil
-						}
-						return a.library.Delete(context.Background(), r.ID)
-					})
+			ui.Column(c).Grow(1).Basis(0).Gap(6).Children(func() {
+				hubText(c, text).Padding(4, 0).FontSize(14).FixedLineHeight(22).TextColor(color).Wrap().Selectable()
+				if meta.Refinement != nil && meta.Refinement.Kind == "fallback" {
+					hubText(c, "润写失败，已使用原始转写。").FontSize(12).TextColor(p.textSecondary).Wrap()
 				}
 			})
+			ui.Row(c).Shrink(0).Children(func() {
+				playing := a.playback.id == r.ID && a.playback.player != nil && a.playback.player.Playing()
+				playLabel := "播放录音"
+				if playing {
+					playLabel = "暂停播放"
+				}
+				if pillButton(c, p, "play-"+r.ID, playLabel, false).BorderWidth(0).Disabled(!hasAudio || busy || a.historyActions.OpenAudio == nil).Clicked() {
+					if a.playback.id == r.ID && a.playback.player != nil {
+						if playing {
+							a.playback.player.Pause()
+						} else {
+							a.playback.player.Play()
+							a.playback.startedAt = time.Now()
+							a.startPlaybackTicks()
+						}
+					} else {
+						a.runHistoryAction(r, "play", "")
+					}
+				}
+				if r.Mode == "voice_transcript" && meta.Transcript != "" {
+					if pillButton(c, p, "details-"+r.ID, "查看详情", false).BorderWidth(0).Clicked() {
+						copy := r
+						a.historyDetail = &copy
+					}
+				}
+				if (r.Mode == "ask_anything" || r.Mode == "voice_command") && r.RefinedText != "" {
+					if pillButton(c, p, "view-answer-"+r.ID, "查看答案", false).BorderWidth(0).Clicked() {
+						var meta history.Meta
+						_ = json.Unmarshal(r.ModeMeta, &meta)
+						a.answer = NewAnswerView(AnswerPayload{UserPrompt: meta.Transcript, Answer: r.RefinedText}, func() { a.answerDialog = false })
+						a.answerDialog = true
+					}
+				}
+				if compactIcon(c, p, "copy-"+r.ID, "复制转录", "copy").Disabled(r.RefinedText == "").Clicked() {
+					c.WriteClipboard(r.RefinedText)
+				}
+				compactIcon(c, p, "more-"+r.ID, "更多操作", "more").Menu(func(m *ui.Menu) {
+					retryLabel := "重试转录"
+					savedFallback := meta.Refinement != nil && meta.Refinement.Kind == "fallback" && meta.Transcript != ""
+					if savedFallback {
+						retryLabel = "重试润写"
+					}
+					if m.Item(localized(c, retryLabel)).Disabled(busy || a.historyActions.Retry == nil || !hasAudio && !savedFallback).Chosen() {
+						a.runHistoryAction(r, "retry", "")
+					}
+					if r.Mode == "voice_transcript" && meta.Transcript != "" {
+						if m.Item(localized(c, "使用当前设置重新润写")).Disabled(busy || a.historyActions.Retry == nil).Chosen() {
+							a.runHistoryAction(r, "refine", "")
+						}
+					}
+					if m.Item(localized(c, "下载音频")).Disabled(busy || !hasAudio || a.historyActions.ExportAudio == nil).Chosen() {
+						a.runHistoryAction(r, "export", localized(c, "下载音频"))
+					}
+					m.Separator()
+					if m.Item(localized(c, "删除转录")).Disabled(busy).Chosen() {
+						a.confirm("删除转录？", "此转录将被永久删除，无法恢复。", "删除", func() error {
+							if a.library == nil {
+								return nil
+							}
+							if a.playback.id == r.ID {
+								a.StopHistoryPlayback()
+							}
+							return a.library.Delete(context.Background(), r.ID)
+						})
+					}
+				})
+			})
 		})
+		if a.playback.id == r.ID && a.playback.player != nil {
+			ui.Column(c).Padding(0, 12, 8, 96).Children(func() { a.historyPlayer(c, p, r) })
+		}
 	})
 }
 

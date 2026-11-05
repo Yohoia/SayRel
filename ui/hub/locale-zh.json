@@ -57,5 +57,15 @@
   "neutral": "自然",
   "formal": "正式",
   "casual": "随意",
-  "concise": "简洁"
+  "concise": "简洁",
+  "This recording is no longer available": "此录音已不可用。",
+  "History is unavailable": "历史记录暂不可用。",
+  "History retry is unavailable": "暂时无法重试历史记录。",
+  "Wait for the current recording to finish processing": "请等待当前录音处理完成。",
+  "Only saved dictations can be refined again": "仅保存的听写可以重新润写。",
+  "No original transcript is available for this dictation": "此听写没有可用的原始转写。",
+  "No audio was saved for this recording": "此录音未保存音频。",
+  "No audio was saved for this recording, so it cannot be retried": "此录音未保存音频，无法重新转写。",
+  "The saved audio file is no longer available": "保存的音频文件已不可用。",
+  "Choose a default writing model in Providers before retrying refinement.": "请先在服务商中选择默认润写模型。"
 }
