@@ -26,15 +26,6 @@ var (
 	sidebarDark       = ui.Hex("#111111")
 )
 
-// sidebarBackground returns Typeless's background.bottomLayer color for the
-// navigation rail: warm off-white in light mode and near-black in dark mode.
-func sidebarBackground(dark bool) ui.Color {
-	if dark {
-		return sidebarDark
-	}
-	return sidebarLight
-}
-
 // Theme returns the Typeless-styled theme for a light or dark appearance.
 // It starts from mygo's light/dark defaults and overrides the colors, so
 // spacing, radii and font metrics stay consistent with the toolkit.

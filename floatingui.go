@@ -376,10 +376,6 @@ func (f *floatingUI) finishProcessing() {
 	})
 }
 
-func (f *floatingUI) showError(message string) {
-	f.showIssue(&floating.Issue{Kind: floating.IssueProcessing, Message: message, CanRetry: false})
-}
-
 func (f *floatingUI) hide() {
 	f.stopWaveform()
 	f.stopProgress()

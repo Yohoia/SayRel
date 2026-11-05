@@ -141,12 +141,6 @@ func (a *App) main(c *ui.Context, p palette) {
 	})
 }
 
-// pageTitle is tf/jM1: Prompt 36/40 weight 500 in text.primary.
-func pageTitle(c *ui.Context, p palette, title string) {
-	hubText(c, title).Font("Prompt").FontWeight(500).FontSize(pageTitleSize).
-		FixedLineHeight(pageTitleLine).TextColor(p.textPrimary)
-}
-
 func (a *App) homePage(c *ui.Context, p palette) {
 	a.homePageV2(c, p)
 }
@@ -171,9 +165,4 @@ func (a *App) versionFooter(c *ui.Context, p palette) {
 			a.onCheckUpdates()
 		}
 	})
-}
-
-// placeholder marks pages whose Typeless content is not ported yet.
-func placeholder(c *ui.Context, p palette, text string) {
-	hubText(c, text).FontSize(rowTextSize).TextColor(p.textTertiary)
 }

@@ -75,7 +75,7 @@ var allProviderLogos = func() map[string]ui.ImageSource {
 
 func loadHomeStatIcons() map[string]*ui.SVG {
 	out := make(map[string]*ui.SVG)
-	for _, name := range []string{"clock", "mic", "bolt", "hourglass", "personal"} {
+	for _, name := range []string{"clock", "mic", "bolt", "hourglass"} {
 		data, err := homeStatSVGs.ReadFile("assets/home-stat-" + name + ".svg")
 		if err != nil {
 			panic(err)

@@ -15,29 +15,13 @@ var homeBackgroundLight []byte
 //go:embed assets/DWOE8C79.png
 var homeBackgroundDark []byte
 
-//go:embed assets/DfIcdm7u.png
-var referralBackgroundLight []byte
-
-//go:embed assets/DMx09ACC.png
-var referralBackgroundDark []byte
-
-//go:embed assets/ByLOuHqA.png
-var affiliateBackgroundLight []byte
-
-//go:embed assets/BuRpxcMz.png
-var affiliateBackgroundDark []byte
-
 var homeImages = loadHomeImages()
 
 func loadHomeImages() map[string]ui.ImageSource {
 	out := make(map[string]ui.ImageSource)
 	for key, data := range map[string][]byte{
-		"home-light":      homeBackgroundLight,
-		"home-dark":       homeBackgroundDark,
-		"referral-light":  referralBackgroundLight,
-		"referral-dark":   referralBackgroundDark,
-		"affiliate-light": affiliateBackgroundLight,
-		"affiliate-dark":  affiliateBackgroundDark,
+		"home-light": homeBackgroundLight,
+		"home-dark":  homeBackgroundDark,
 	} {
 		src, err := ui.DecodeImage(data)
 		if err != nil {

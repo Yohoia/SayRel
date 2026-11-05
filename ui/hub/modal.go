@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -216,49 +215,6 @@ func (a *App) settingsSection(c *ui.Context, p palette) {
 	}
 }
 
-func (a *App) accessibilityRow(c *ui.Context, p palette) {
-	row(c, p, "辅助功能权限", "", func() {
-		if a.settings.Accessibility || a.onGrantAccessibility == nil {
-			hubText(c, permissionLabel(a.settings.Accessibility)).FontSize(rowTextSize).TextColor(p.textTertiary)
-			return
-		}
-		if ui.Button(c.Key("grant-ax"), "打开系统设置授权").Clicked() {
-			a.onGrantAccessibility()
-		}
-	})
-}
-
-// micTestRow shows a live input-level meter while the user tests the
-// selected microphone.
-func (a *App) micTestRow(c *ui.Context, p palette) {
-	row(c, p, "输入电平", "", func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			if a.micTesting {
-				ui.Meter(c, inputMeterLevel(a.micLevel), 0, 1, nil).Width(160)
-			}
-			label := "测试麦克风"
-			if a.micTesting {
-				label = "停止测试"
-			}
-			if ui.Button(c.Key("mic-test"), label).Clicked() {
-				a.toggleMicTest()
-			}
-		})
-	})
-}
-
-// inputMeterLevel maps the native RMS level (0..1) to a dB-normalized value
-// that makes quiet input and speech visible on the meter.
-func inputMeterLevel(level float32) float64 {
-	if level <= 0 {
-		return 0
-	}
-	db := 20 * math.Log10(float64(level))
-	const floor = -60.0
-	normalized := (db - floor) / -floor
-	return math.Max(0, math.Min(1, normalized))
-}
-
 func (a *App) toggleMicTest() {
 	enable := !a.micTesting
 	if a.onMicTestToggle != nil {
@@ -307,13 +263,6 @@ func (a *App) stopMicTicker() {
 	}
 	a.micLevel = 0
 	a.micDisplayLevel = 0
-}
-
-func permissionLabel(v bool) string {
-	if v {
-		return "已授权"
-	}
-	return "未授权"
 }
 
 // appearanceIndex maps an appearance mode to its segmented-control slot.

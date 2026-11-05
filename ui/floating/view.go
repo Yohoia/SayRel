@@ -189,37 +189,6 @@ const (
 	transcriptMargin = 16
 )
 
-// transcript draws the live partial above the capsule, mirroring
-// LiveTranscript.tsx: 360×28, follow offset, breathing cursor while
-// recording, and a left/right fade in place of the original mask-image.
-func (b *Bar) transcript(c *ui.Context) {
-	recording := b.Status == StatusRecording || b.Status == StatusHandsFree
-	text := normalizeTranscript(b.Partial)
-	span := ui.Span{Text: text, Size: transcriptFont}
-	textW, textH := c.MeasureText(0, span)
-
-	trackWidth := textW
-	if recording {
-		trackWidth += 8
-	}
-	remaining := transcriptWidth - trackWidth
-	target := min(remaining/2, remaining-24)
-
-	box := ui.Box(c).Size(transcriptWidth, transcriptHeight).Margin(0, 0, transcriptMargin, 0)
-	box.Key("transcript").
-		Transition(ui.ElementTransition{Duration: 220 * time.Millisecond, Ease: alertEase, Enter: &ui.Motion{Opacity: 0}})
-	offset := box.AnimateTo("offset", target, ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut})
-	box.Draw(func(p *ui.Painter, r ui.Rect) {
-		drawTranscriptText(p, r, span, offset, textH)
-		if recording {
-			cursorX := r.X + offset + textW + 6
-			cursorY := r.Y + (r.H-14)/2
-			p.Fill(ui.Rect{X: cursorX, Y: cursorY, W: 2, H: 14}, transcriptForeground.Alpha(cursorAlpha(p)), 2)
-		}
-		p.AnimationFrame()
-	})
-}
-
 // longPressBubble mirrors the long-pressing status bubble from App.tsx:
 // a paper card above the (hidden) capsule prompting tap-to-start/tap-to-stop.
 func (b *Bar) longPressBubble(c *ui.Context) {
@@ -267,48 +236,6 @@ func (b *Bar) hoverTooltip(c *ui.Context) {
 // normalizeTranscript mirrors LiveTranscript's text.replace(/\s*\n\s*/g, ' ').
 func normalizeTranscript(s string) string {
 	return reTranscriptNewline.ReplaceAllString(s, " ")
-}
-
-// drawTranscriptText paints the transcript once with full alpha across the
-// middle and, where the original applies a linear mask, re-paints the left
-// and right 30px in slices that ramp toward transparent.
-func drawTranscriptText(p *ui.Painter, r ui.Rect, span ui.Span, offset, textH float32) {
-	y := r.Y + (r.H-textH)/2
-	draw := func(fromX, toX float32, alpha float32) {
-		p.Clip(ui.Rect{X: fromX, Y: r.Y, W: toX - fromX, H: r.H}, 0, func() {
-			s := span
-			s.Color = transcriptForeground.Alpha(alpha)
-			p.RichText(r.X+offset, y, 0, s)
-		})
-	}
-
-	draw(r.X+transcriptFade, r.X+r.W-transcriptFade, 1)
-	const steps = 8
-	for i := 0; i < steps; i++ {
-		lo := r.X + transcriptFade*float32(i)/steps
-		hi := r.X + transcriptFade*float32(i+1)/steps
-		draw(lo, hi, float32(i+1)/steps)
-	}
-	for i := 0; i < steps; i++ {
-		lo := r.X + r.W - transcriptFade + transcriptFade*float32(i)/steps
-		hi := r.X + r.W - transcriptFade + transcriptFade*float32(i+1)/steps
-		draw(lo, hi, float32(steps-i)/steps)
-	}
-}
-
-// cursorAlpha mirrors the transcript-breathe keyframes: opacity eases
-// between .25 and .9 over 1.1s, then reverses.
-func cursorAlpha(p *ui.Painter) float32 {
-	const cycle = 2200 // 1.1s forward + 1.1s back
-	t := float32(p.Now().UnixMilli()%cycle) / cycle
-	var phase float32
-	if t < 0.5 {
-		phase = t / 0.5
-	} else {
-		phase = (1 - t) / 0.5
-	}
-	phase = phase * phase * (3 - 2*phase)
-	return 0.25 + phase*0.65
 }
 
 // floatingAlert mirrors src/renderer/floating-bar/FloatingAlert.tsx and its
@@ -518,25 +445,6 @@ func idleWaveBars() []float32 {
 		bars[i] = 2
 	}
 	return bars
-}
-
-// refining draws the progress fill and the "Thinking" shimmer label.
-func (b *Bar) refining(c *ui.Context) {
-	ui.Box(c).Fill().Children(func() {
-		ui.Box(c).Absolute().Fill().Draw(func(p *ui.Painter, r ui.Rect) {
-			if b.Progress > 0 {
-				p.Clip(r, r.H/2, func() {
-					w := r.W * float32(b.Progress) / 100
-					p.Fill(ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, progressFill, 0)
-				})
-			}
-			p.AnimationFrame()
-		})
-		ui.Box(c).Absolute().Fill().Draw(func(p *ui.Painter, r ui.Rect) {
-			drawThinkingText(p, r, p.Now())
-			p.AnimationFrame()
-		})
-	})
 }
 
 // Painter.Line only supports horizontal and vertical lines.

@@ -31,20 +31,6 @@ func boolOpacity(value bool) float32 {
 	return 0
 }
 
-type homeBanner struct {
-	key              string
-	title            string
-	prefix           string
-	highlight        string
-	suffix           string
-	url              string
-	lightBackground  string
-	darkBackground   string
-	lightColor       ui.Color
-	darkColor        ui.Color
-	descriptionWidth float32
-}
-
 func homeColumnSizes(width float32) (left, gap float32) {
 	contentWidth := max(contentMinWidth, width-sidebarWidth) - 2*contentPadX
 	return min(814, max(520, contentWidth*0.84-93.2)), min(80, max(24, contentWidth*0.16-92.8))
@@ -263,87 +249,4 @@ func (a *App) homeStatsRail(c *ui.Context, p palette) {
 			})
 		}
 	})
-}
-
-func (a *App) referralBanner(c *ui.Context, p palette) {
-	a.homeBanner(c, p, homeBanner{
-		key:             "referral",
-		title:           "推荐朋友",
-		prefix:          "获得",
-		highlight:       "$5 代金券",
-		suffix:          "每个邀请。",
-		url:             "https://typeless.com/referral",
-		lightBackground: "referral-light",
-		darkBackground:  "referral-dark",
-		lightColor:      ui.RGBA(237, 245, 248, 1),
-		darkColor:       ui.RGBA(52, 66, 73, 1),
-	})
-}
-
-func (a *App) affiliateBanner(c *ui.Context, p palette) {
-	a.homeBanner(c, p, homeBanner{
-		key:              "affiliate",
-		title:            "联盟计划",
-		prefix:           "赚取",
-		highlight:        "25%",
-		suffix:           "重复佣金。",
-		url:              "https://typeless.com/affiliate",
-		lightBackground:  "affiliate-light",
-		darkBackground:   "affiliate-dark",
-		lightColor:       ui.RGBA(239, 242, 249, 1),
-		darkColor:        ui.RGBA(78, 78, 97, 1),
-		descriptionWidth: 140,
-	})
-}
-
-func (a *App) homeBanner(c *ui.Context, p palette, b homeBanner) {
-	dark := c.Theme().Dark
-	background := b.lightColor
-	imageKey := b.lightBackground
-	titleColor := p.textPrimary
-	descriptionColor := p.textSecondary
-	if dark {
-		background = b.darkColor
-		imageKey = b.darkBackground
-		titleColor = ui.RGBA(242, 241, 240, 1)
-		descriptionColor = ui.RGBA(242, 241, 240, 0.75)
-	}
-
-	button := ui.ButtonBase(c.Key("home-banner-"+b.key)).Column().FillWidth().MinHeight(bannerMinHeight).
-		Radius(20).Padding(12, 36, 12, 12).AlignItems(ui.Start).Justify(ui.Start).Clip().
-		Background(background).Label(localized(c, b.title))
-	hovered := button.Hovered() || button.Focused()
-	scale := button.AnimateTo("background-scale", 1+0.1*boolOpacity(hovered),
-		ui.Animation{Duration: 250 * time.Millisecond, Ease: homeHoverAnimation.Ease})
-	button.Draw(func(painter *ui.Painter, r ui.Rect) {
-		painter.Clip(r, 20, func() {
-			painter.Image(homeImages[imageKey], ui.Rect{X: r.X - r.W*(scale-1)/2,
-				Y: r.Y + r.H - bannerMinHeight - bannerMinHeight*(scale-1)/2,
-				W: r.W * scale, H: bannerMinHeight * scale}, ui.Cover)
-		})
-	})
-	button.Children(func() {
-		content := ui.Column(c).Width(bannerWidth).Gap(8)
-		content.Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Start).Justify(ui.SpaceBetween).Children(func() {
-				hubText(c, b.title).FontSize(16).FixedLineHeight(20).FontWeight(700).TextColor(titleColor)
-				arrow := ui.Box(c).Width(bannerArrowSize).Height(bannerArrowSize).Center().Radius(999).Margin(-3, 0, 0, 0)
-				arrow.Opacity(button.AnimateTo("arrow", boolOpacity(hovered), homeHoverAnimation))
-				arrow.Children(func() {
-					ui.Icon(c, referenceIcons["arrow"]).Size(14, 14).TextColor(descriptionColor)
-				})
-			})
-			description := ui.RichText(c,
-				ui.Span{Text: b.prefix + " ", Size: 14},
-				ui.Span{Text: b.highlight, Size: 14, Weight: 590, Color: titleColor},
-				ui.Span{Text: " " + b.suffix, Size: 14},
-			).Width(bannerWidth).FontSize(14).FixedLineHeight(22).FontWeight(400).TextColor(descriptionColor).Wrap()
-			if b.descriptionWidth > 0 {
-				description.Width(b.descriptionWidth)
-			}
-		})
-	})
-	if button.Clicked() {
-		c.OpenURL(b.url)
-	}
 }
