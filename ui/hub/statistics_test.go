@@ -196,7 +196,7 @@ func TestHomeStatisticsRefreshFailureAndEmptyTransition(t *testing.T) {
 	tt := ui.NewTester(a.View, 1080, 750)
 	tt.SetLocale("zh-CN")
 	waitStatistics(t, a, tt)
-	if a.statistics.hadActivity || tt.HasText("洞察") {
+	if a.statistics.hadActivity || tt.HasText("洞察") || !tt.HasText("热力图") || a.statistics.heatmapWeeks != 34 {
 		t.Fatal("empty history replaced first-use home")
 	}
 	duration := 1000.0
@@ -225,7 +225,7 @@ func TestHomeStatisticsRefreshFailureAndEmptyTransition(t *testing.T) {
 	s.Clear(context.Background())
 	a.RefreshHistory()
 	waitStatistics(t, a, tt)
-	if a.statistics.hadActivity || tt.HasText("洞察") || !tt.HasText("热门使用案例") {
+	if a.statistics.hadActivity || tt.HasText("洞察") || !tt.HasText("热力图") || a.statistics.heatmapWeeks != 34 {
 		t.Fatal("cleared history retained fabricated activity")
 	}
 }

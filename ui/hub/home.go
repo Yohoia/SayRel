@@ -9,9 +9,9 @@ import (
 )
 
 // Home page v2 (gy1 in Typeless DgIickWL.mjs). It shows the "Speak, don't
-// type" title, the three shortcut rows, the popular use-case grid and the
-// usage-stats rail. Local activity selects Typeless's returning-user insights
-// layout; an empty history keeps the original new-user use-case grid.
+// type" title, the three shortcut rows and the usage-stats rail. The user
+// requested an always-visible heatmap in place of the new-user use-case grid;
+// local activity still selects Typeless's existing returning-user insights.
 
 type shortcutCard struct {
 	label       string
@@ -121,7 +121,7 @@ func (a *App) homePageV2(c *ui.Context, p palette) {
 						a.homeInsights(c, p, leftWidth-24)
 					} else {
 						a.homeShortcuts(c, p, leftWidth-24)
-						a.homeUseCasesGrid(c, p)
+						a.homeHeatmapSection(c, p, leftWidth-24)
 					}
 				})
 			ui.Box(c).Width(columnGap).Shrink(0)

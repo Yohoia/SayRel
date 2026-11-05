@@ -71,6 +71,33 @@ func statisticParts(c *ui.Context, p palette, parts []statisticPart, missing boo
 	})
 }
 
+// homeHeatmapSection replaces only the new-user use-case grid. Keep the
+// calendar visible before any activity, using Typeless's no-data cells.
+func (a *App) homeHeatmapSection(c *ui.Context, p palette, width float32) {
+	activity := history.ActivityStatistics{Today: time.Now().UTC().Format(time.DateOnly)}
+	missing := a.statistics.value == nil
+	if !missing {
+		activity = a.statistics.value.Activity
+	}
+	ui.Column(c).FillWidth().Gap(16).Children(func() {
+		hubText(c, "热力图").Font("Prompt").FontSize(24).FixedLineHeight(28).FontWeight(500).TextColor(p.textTertiary)
+		ui.Column(c).FillWidth().Padding(16).Radius(16).Gap(16).Background(p.backgroundTopLayer).Children(func() {
+			a.homeHeatmap(c, p, activity, width-32, missing)
+			heatmapLegend(c, p)
+		})
+	})
+}
+
+func heatmapLegend(c *ui.Context, p palette) {
+	ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+		hubText(c, "更少").FontSize(12).FixedLineHeight(12).TextColor(p.textTertiary)
+		for level := 1; level <= 4; level++ {
+			ui.Box(c).Size(12, 12).Radius(2).Background(heatmapColor(c, p, level))
+		}
+		hubText(c, "更多").FontSize(12).FixedLineHeight(12).TextColor(p.textTertiary)
+	})
+}
+
 func (a *App) homeActivityPanel(c *ui.Context, p palette, width float32) {
 	activity := history.ActivityStatistics{Today: time.Now().UTC().Format(time.DateOnly)}
 	missing := a.statistics.value == nil
@@ -97,13 +124,7 @@ func (a *App) homeActivityPanel(c *ui.Context, p palette, width float32) {
 		})
 		ui.Column(c).Gap(16).Children(func() {
 			a.homeHeatmap(c, p, activity, width-32, missing)
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				hubText(c, "更少").FontSize(12).FixedLineHeight(12).TextColor(p.textTertiary)
-				for level := 1; level <= 4; level++ {
-					ui.Box(c).Size(12, 12).Radius(2).Background(heatmapColor(c, p, level))
-				}
-				hubText(c, "更多").FontSize(12).FixedLineHeight(12).TextColor(p.textTertiary)
-			})
+			heatmapLegend(c, p)
 		})
 	})
 }
