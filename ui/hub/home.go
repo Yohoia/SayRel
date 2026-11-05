@@ -10,8 +10,8 @@ import (
 
 // Home page v2 (gy1 in Typeless DgIickWL.mjs). It shows the "Speak, don't
 // type" title, the three shortcut rows, the popular use-case grid and the
-// usage-stats rail. Stats show "--" until the history backend exposes real
-// aggregates, matching Typeless's default-value state.
+// usage-stats rail. Local activity selects Typeless's returning-user insights
+// layout; an empty history keeps the original new-user use-case grid.
 
 type shortcutCard struct {
 	label       string
@@ -69,11 +69,14 @@ type homeBanner struct {
 	descriptionWidth float32
 }
 
+func homeColumnSizes(width float32) (left, gap float32) {
+	contentWidth := max(contentMinWidth, width-sidebarWidth) - 2*contentPadX
+	return min(814, max(520, contentWidth*0.84-93.2)), min(80, max(24, contentWidth*0.16-92.8))
+}
+
 func (a *App) homePageV2(c *ui.Context, p palette) {
 	width, _ := c.Size()
-	contentWidth := max(contentMinWidth, width-sidebarWidth) - 2*contentPadX
-	leftWidth := min(814, max(520, contentWidth*0.84-93.2))
-	columnGap := min(80, max(24, contentWidth*0.16-92.8))
+	leftWidth, columnGap := homeColumnSizes(width)
 	dark := c.Theme().Dark
 	backgroundImage := homeImages[homeImageKey(c)]
 	root := ui.Column(c).FillWidth().Gap(24)
@@ -99,6 +102,14 @@ func (a *App) homePageV2(c *ui.Context, p palette) {
 				Font("Prompt").FontWeight(500).FontSize(homeTitleSize).
 				FixedLineHeight(homeTitleLine).TextColor(p.textPrimary)
 		})
+		if a.statistics.error != "" {
+			ui.Row(c).Gap(8).Children(func() {
+				hubText(c, a.statistics.error).FontSize(14).TextColor(c.Theme().Danger)
+				if pillButton(c, p, "statistics-retry", "重试", false).Disabled(a.statistics.loading).Clicked() {
+					a.refreshStatistics()
+				}
+			})
+		}
 
 		ui.Row(c).AlignItems(ui.Start).Children(func() {
 			// xO: 12px inset, rounded dotted surface, 24px section gap.
@@ -106,13 +117,21 @@ func (a *App) homePageV2(c *ui.Context, p palette) {
 				Padding(12).Margin(0, 0, 24, 0).Gap(24).Radius(20).
 				Draw(func(painter *ui.Painter, r ui.Rect) { drawHomeDots(painter, r, dark) }).
 				Children(func() {
-					a.homeShortcuts(c, p, leftWidth-24)
-					a.homeUseCasesGrid(c, p)
+					if a.statistics.hadActivity {
+						a.homeInsights(c, p, leftWidth-24)
+					} else {
+						a.homeShortcuts(c, p, leftWidth-24)
+						a.homeUseCasesGrid(c, p)
+					}
 				})
 			ui.Box(c).Width(columnGap).Shrink(0)
 			ui.Column(c).Width(statsRailWidth).Shrink(0).
 				Padding(12, 0, versionFooterReserved, 0).Gap(24).Children(func() {
-				a.homeStatsRail(c, p)
+				if a.statistics.hadActivity {
+					a.homeInsightsSidebar(c, p)
+				} else {
+					a.homeStatsRail(c, p)
+				}
 			})
 		})
 	})

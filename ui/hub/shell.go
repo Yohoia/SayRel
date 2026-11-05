@@ -6,6 +6,7 @@ import "github.com/egoist/mygo/ui"
 // title-bar drag strip across the top, the sidebar drawer, and the main
 // pane on background.main, with the settings modal above everything.
 func (a *App) View(c *ui.Context) {
+	a.collectStatistics()
 	a.collectHistoryActions()
 	c.SetTheme(Theme(c.Theme().Dark))
 	p := paletteFor(c.Theme().Dark)
@@ -155,7 +156,12 @@ func (a *App) homePage(c *ui.Context, p palette) {
 // versionFooter is Jj1, fixed over the main pane and aligned with the stats
 // rail. It keeps 32px of fade above the text and 14px below it.
 func (a *App) versionFooter(c *ui.Context, p palette) {
-	ui.Box(c).Absolute().Right(contentPadX).Bottom(0).Width(statsRailWidth).
+	width, _ := c.Size()
+	left, gap := homeColumnSizes(width)
+	// Jj1 anchors to the actual sidebar rectangle. In narrow windows that
+	// sidebar is beyond the viewport; pinning to the visible right edge
+	// instead would cover heatmap cells and navigation controls.
+	ui.Box(c).Absolute().Left(contentPadX + left + gap).Bottom(0).Width(statsRailWidth).
 		Height(versionFooterReserved).PassThrough().Children(func() {
 		ui.Box(c).Absolute().Left(0).Right(0).Top(0).Height(32).
 			LinearGradient(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{

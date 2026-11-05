@@ -112,6 +112,7 @@ type App struct {
 	micTickerDone           chan struct{}
 	micError                string
 	library                 Library
+	statistics              statisticsState
 	records                 []history.Record
 	words                   []history.DictionaryEntry
 	libraryError            string
@@ -207,6 +208,7 @@ func (a *App) commitSettings() error {
 	}
 	if !a.settings.HistoryEnabled || a.settings.HistoryRetentionDays != a.savedSettings.HistoryRetentionDays {
 		a.StopHistoryPlayback()
+		a.refreshLibrary()
 	}
 	a.savedSettings = cloneSettingsView(a.settings)
 	a.settingsError = ""

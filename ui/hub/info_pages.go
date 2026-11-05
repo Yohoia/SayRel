@@ -1,8 +1,6 @@
 package hub
 
 import (
-	"math"
-
 	"github.com/egoist/mygo/ui"
 )
 
@@ -65,20 +63,7 @@ func (a *App) personalSection(c *ui.Context, p palette) {
 			})
 			ui.Row(c).MinHeight(360).Gap(16).Children(func() {
 				ui.Box(c).Grow(1).MinWidth(0).Height(360).Draw(func(painter *ui.Painter, r ui.Rect) {
-					cx, cy := r.X+r.W/2, r.Y+r.H/2
-					radius := min(r.W, r.H) / 2 / 1.05
-					for i := 0; i < 14; i++ {
-						start := math.Pi + float64(i)*2*math.Pi/14
-						end := start + 2*math.Pi/14 - 0.5*math.Pi/180
-						var path ui.Path
-						path.MoveTo(cx, cy)
-						for step := 0; step <= 20; step++ {
-							angle := start + (end-start)*float64(step)/20
-							path.LineTo(cx+radius*float32(math.Cos(angle)), cy+radius*float32(math.Sin(angle)))
-						}
-						path.Close()
-						painter.FillPath(&path, p.fillContainerThin)
-					}
+					drawPersonalPlaceholder(painter, r, p)
 				})
 				ui.Box(c).Width(210).Height(360).Center().Children(func() { hubText(c, "数据不足").FontSize(12).FixedLineHeight(14).TextColor(p.textTertiary) })
 			})

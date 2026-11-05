@@ -24,6 +24,7 @@ func (a *App) refreshLibrary() {
 	if a.library == nil {
 		return
 	}
+	a.refreshStatistics()
 	ctx := context.Background()
 	records, err := a.library.List(ctx, 100, 0)
 	if err != nil {
@@ -37,6 +38,15 @@ func (a *App) refreshLibrary() {
 	}
 	a.records, a.words, a.libraryError = records, words, ""
 	a.historyHasMore = len(records) == 100
+}
+
+// RefreshHistory updates the visible library and aggregates after recording
+// completion. Call on the UI thread; statistics are calculated off-thread.
+func (a *App) RefreshHistory() {
+	a.refreshLibrary()
+	if a.win != nil {
+		a.win.Invalidate()
+	}
 }
 
 type confirmation struct {

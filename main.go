@@ -711,6 +711,7 @@ func main() {
 		}
 		answers := newAnswerWindow()
 		controller.onResult = func(result *recording.Result) {
+			mygo.RunOnMain(hubApp.RefreshHistory)
 			if result.Delivery == string(insertion.DeliveryCard) {
 				answers.Show(hub.AnswerPayload{UserPrompt: result.Transcript, SelectedText: result.SelectedText, Answer: result.Refined})
 			}
