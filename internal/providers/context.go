@@ -15,6 +15,7 @@ type FocusedInput struct {
 	SelectedText string
 	ValuePreview string
 	IsSecure     bool
+	IsEditable   *bool
 }
 
 // ContextSnapshot mirrors the subset of AudioContextSnapshot the provider
@@ -43,6 +44,12 @@ func referenceContext(ctx *ContextSnapshot) map[string]string {
 	}
 	if ctx.FocusedInput != nil {
 		fields["input_role"] = ctx.FocusedInput.Role
+		if ctx.FocusedInput.IsEditable != nil && !secure {
+			fields["input_editable"] = "false"
+			if *ctx.FocusedInput.IsEditable {
+				fields["input_editable"] = "true"
+			}
+		}
 		if !secure {
 			fields["selected_text"] = ctx.FocusedInput.SelectedText
 			fields["input_preview"] = ctx.FocusedInput.ValuePreview

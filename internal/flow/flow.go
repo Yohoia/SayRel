@@ -170,13 +170,14 @@ type Learning interface {
 
 // Controller implements recording.Handler with the first-version providers.
 type Controller struct {
-	config       Config
-	configSource func() Config
-	insert       *insertion.Service
-	history      history.Sink
-	audio        AudioSink
-	learning     Learning
-	seq          uint64
+	config         Config
+	configSource   func() Config
+	insert         *insertion.Service
+	history        history.Sink
+	audio          AudioSink
+	learning       Learning
+	captureContext func(Config) *providers.ContextSnapshot
+	seq            uint64
 }
 
 // New returns a Controller bound to config and the insertion service.
@@ -234,6 +235,25 @@ func (c *Controller) DefaultMode() recording.Mode {
 func (c *Controller) StartIssue(mode recording.Mode) *recording.Issue {
 	return c.StartIssueWithConfig(mode, c.currentConfig())
 }
+
+// Practice requires a writing model even for dictation, like requireRefinement
+// in SayRel recordingMachine.start. A raw fallback must not look like a
+// successfully refined practice.
+func (c *Controller) StartPracticeIssue(_ recording.Mode, snapshot any) *recording.Issue {
+	return c.StartIssueWithConfig(recording.ModeAskAnything, snapshot)
+}
+
+// PracticeConfig freezes the same no-history/no-audio policy as SayRel's
+// practice session snapshot, before live transcription or retry can start.
+func (c *Controller) PracticeConfig(snapshot any) any {
+	config, ok := snapshot.(Config)
+	if !ok {
+		config = c.currentConfig()
+	}
+	config.HistoryEnabled, config.SaveAudio, config.DictionaryLearning = false, false, false
+	return config
+}
+
 func (c *Controller) StartIssueWithConfig(mode recording.Mode, snapshot any) *recording.Issue {
 	config, ok := snapshot.(Config)
 	if !ok {
@@ -342,6 +362,17 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 	if snap, ok := input.Config.(Config); ok {
 		config = snap
 	}
+	if session.Practice != nil {
+		config.HistoryEnabled, config.SaveAudio, config.DictionaryLearning = false, false, false
+	}
+	contextValue := input.Context
+	if contextValue == nil {
+		contextValue = session.CapturedContext
+	}
+	appContext, origin, err := resolveSessionContext(ctx, contextValue)
+	if err != nil {
+		return nil, err
+	}
 
 	if input.Mode == recording.ModeDesktopCommand {
 		return nil, fmt.Errorf("mode %s is not available in this build", input.Mode)
@@ -400,7 +431,6 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 	transcript := providers.TranscriptionResult{Text: input.Transcript, DetectedLanguage: input.DetectedLanguage, Provider: "saved-transcript"}
 	txProfile, txModel := providers.Profile{}, "saved-transcript"
 	liveOK := false
-	var err error
 	if input.Kind != recording.InputTranscript {
 		inputRate := input.SampleRate
 		if inputRate <= 0 {
@@ -505,10 +535,17 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 	if rfErr != nil {
 		return nil, rfErr
 	}
-	var appContext *providers.ContextSnapshot
-	if session.HistoryRetry {
-		appContext, _ = input.Context.(*providers.ContextSnapshot)
-	} else {
+	if session.Practice != nil {
+		target := session.Practice.Target
+		role := "AXStaticText"
+		if target.Kind == "rewrite" || target.Kind == "dictation" {
+			role = "AXTextArea"
+		}
+		appContext = &providers.ContextSnapshot{FocusedInput: &providers.FocusedInput{Role: role, SelectedText: target.SelectedText, ValuePreview: target.SelectedText}}
+		if name := map[string]string{"chat": "Chat", "email": "Email", "notes": "Notes", "tasks": "Tasks"}[target.Destination]; name != "" {
+			appContext.FocusedApp = &providers.FocusedApp{AppName: name}
+		}
+	} else if !session.HistoryRetry && contextValue == nil {
 		appContext = appcontext.Capture(appcontext.Config{
 			SendFocusedAppContext: config.SendFocusedAppContext,
 			SendScreenContext:     config.SendScreenContext,
@@ -518,12 +555,27 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 	if input.Kind == recording.InputTranscript && !rfOK {
 		return nil, errors.New("Choose a default writing model in Providers before retrying refinement.")
 	}
-	if input.Mode == recording.ModeTranslation || input.Mode == recording.ModeAskAnything {
+	askDelivery := "reply"
+	if input.Mode == recording.ModeAskAnything && session.Practice == nil {
+		if !rfOK {
+			return nil, errors.New("Ask anything and translation require an available language model provider")
+		}
+		answer, askErr := providers.AskAnything(ctx, rfProfile, rfModel, transcript.Text, appContext)
+		if askErr != nil {
+			return nil, askErr
+		}
+		refined, askDelivery = answer.Text, answer.Delivery
+		refinement = &history.Refinement{Kind: "completed", ProviderID: rfProfile.ID, Model: rfModel, PromptVersion: providers.AskRoutingPromptVersion, Changed: refined != transcript.Text}
+	} else if input.Mode == recording.ModeTranslation || input.Mode == recording.ModeAskAnything {
 		if !rfOK {
 			return nil, errors.New("Ask anything and translation require an available language model provider")
 		}
 		target := config.TranslationTargetLanguage
-		refined, err = providers.VoiceAction(ctx, rfProfile, rfModel, string(input.Mode), transcript.Text, target, appContext)
+		action := "question"
+		if session.Practice != nil && session.Practice.Target.Kind == "rewrite" {
+			action = "rewrite"
+		}
+		refined, err = providers.VoiceAction(ctx, rfProfile, rfModel, string(input.Mode), transcript.Text, target, appContext, action)
 		if err != nil {
 			return nil, err
 		}
@@ -560,7 +612,12 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 	var insertionOutcome *insertion.Outcome
 	delivery := insertion.DeliveryCard
 	addTrailingSpace := config.AddTrailingSpace
-	if input.Mode != recording.ModeAskAnything && !session.HistoryRetry {
+	if session.Practice == nil && input.Mode == recording.ModeAskAnything && askDelivery == "replace" && !session.HistoryRetry && c.insert != nil && refined != "" {
+		outcome := c.insert.ReplaceText(refined, origin, func() bool { return ctx.Err() != nil })
+		insertionOutcome = &outcome
+		delivery = insertion.DeliveryFor(outcome)
+	}
+	if session.Practice == nil && input.Mode != recording.ModeAskAnything && !session.HistoryRetry {
 		learningEnabled := config.DictionaryLearning && c.learning != nil &&
 			input.Mode == recording.ModeVoiceTranscript && asr.Kind == "final"
 		var learningBefore *insertion.InputSnapshot
@@ -599,13 +656,17 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		}
 	}
 	if historyEnabled {
+		aiDelivery := string(delivery)
+		if input.Mode == recording.ModeAskAnything {
+			aiDelivery = askDelivery
+		}
 		finalMeta := history.Meta{
 			Transcript:       transcript.Text,
 			DetectedLanguage: transcript.DetectedLanguage,
 			Asr:              asr,
 			Refinement:       refinement,
 			DeliveryTiming:   &history.DeliveryTiming{CompletedAt: time.Now().UnixMilli()},
-			AIResult:         &history.AIResult{Text: refined, Delivery: string(delivery)},
+			AIResult:         &history.AIResult{Text: refined, Delivery: aiDelivery},
 		}
 		if insertionOutcome != nil {
 			finalMeta.Insertion = &history.Insertion{
@@ -633,13 +694,15 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 	}
 
 	return &recording.Result{
-		ID:           session.ID,
-		Transcript:   transcript.Text,
-		SelectedText: selectedText,
-		Refined:      refined,
-		Mode:         input.Mode,
-		DurationMs:   input.DurationMs,
-		Delivery:     string(delivery),
+		Practice:       session.Practice,
+		RefinementKind: refinement.Kind,
+		ID:             session.ID,
+		Transcript:     transcript.Text,
+		SelectedText:   selectedText,
+		Refined:        refined,
+		Mode:           input.Mode,
+		DurationMs:     input.DurationMs,
+		Delivery:       string(delivery),
 	}, nil
 }
 

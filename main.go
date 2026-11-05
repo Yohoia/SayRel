@@ -594,7 +594,13 @@ func main() {
 		})
 		hubApp.SetWindow(hubWin)
 		// yo leaves editing on page-event--hub--window-blurred/closed.
-		hubWin.OnBlur(func() { mygo.RunOnMain(hubApp.CancelShortcutCapture) })
+		hubWin.OnBlur(func() { mygo.RunOnMain(func() { hubApp.CancelShortcutCapture(); hubApp.BlurGuide() }) })
+		hubWin.OnFocus(func() {
+			mygo.RunOnMain(func() {
+				hubApp.RefreshPermissions(native.AudioPermissionStatus() == 1, native.AccessibilityPermission(false))
+				hubApp.ResumeGuide()
+			})
+		})
 		hubWin.OnClose(func(e *mygo.CloseEvent) {
 			hubApp.CancelShortcutCapture()
 			if appQuitting.Load() {
@@ -662,10 +668,9 @@ func main() {
 				},
 			})
 		}
-		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { machine.Cancel(); hubApp.StopHistoryPlayback() })
 		controller = &recordingController{
 			machine:       machine,
-			beforeCapture: func() { mygo.RunOnMain(hubApp.StopHistoryPlayback) },
+			beforeCapture: func() { mygo.RunOnMain(func() { hubApp.StopHistoryPlayback(); hubApp.StopMicrophonePreview() }) },
 			micDevice:     func() string { return settingsStore.Get().MicDevice },
 			feedback:      newRecordingFeedback(), feedbackConfig: settingsStore.Get,
 		}
@@ -680,6 +685,54 @@ func main() {
 			microphone: func() { mygo.RunOnMain(hubApp.OpenMicrophoneSettings) },
 		})
 		controller.floatUI = floatUI
+		hubApp.SetGuideActions(hub.GuideActions{
+			Scope: func(target *recording.PracticeTarget, blocked bool) error {
+				old := machine.PracticeTarget()
+				if old != nil && (target == nil || target.ID != old.ID) {
+					controller.cancel()
+				}
+				if blocked {
+					return machine.BlockPractice(1)
+				}
+				return machine.SetPracticeTarget(1, target)
+			},
+			Start:  func(mode recording.Mode) { controller.startMode(mode, true) },
+			Finish: controller.finish,
+			RequestMicrophone: func() {
+				if native.AudioPermissionStatus() == 2 {
+					if err := mygo.Shell.OpenExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"); err != nil {
+						log.Println("open microphone settings:", err)
+					}
+					return
+				}
+				go func() {
+					native.AudioRequestPermission()
+					mygo.RunOnMain(func() {
+						hubApp.RefreshPermissions(native.AudioPermissionStatus() == 1, native.AccessibilityPermission(false))
+						hubApp.ResumeGuide()
+					})
+				}()
+			},
+			SaveOnboarding: func(step int, completed bool) error {
+				next := settingsStore.Get()
+				next.OnboardingCompleted = completed
+				if completed {
+					next.OnboardingStep = nil
+				} else {
+					next.OnboardingStep = &step
+				}
+				if err := settingsStore.Save(next); err != nil {
+					return err
+				}
+				cfg = next
+				return nil
+			},
+		})
+		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+			hubApp.SuspendGuide()
+			controller.cancel()
+			hubApp.StopHistoryPlayback()
+		})
 		controller.configureFloating = func(mode recording.Mode) {
 			s := settingsStore.Get()
 			langs := make([]floating.Language, 0, len(s.TranslationTargetLanguages))
@@ -710,6 +763,10 @@ func main() {
 		}
 		answers := newAnswerWindow()
 		controller.onResult = func(result *recording.Result) {
+			if result.Practice != nil {
+				mygo.RunOnMain(func() { hubApp.AcceptPracticeResult(result) })
+				return
+			}
 			mygo.RunOnMain(hubApp.RefreshHistory)
 			if result.Delivery == string(insertion.DeliveryCard) {
 				answers.Show(hub.AnswerPayload{UserPrompt: result.Transcript, SelectedText: result.SelectedText, Answer: result.Refined})
@@ -724,6 +781,7 @@ func main() {
 			floatUI.setPartial(text)
 		})
 		_ = machine.OnState(func(state recording.State) {
+			mygo.RunOnMain(func() { hubApp.SetGuideRecordingState(state) })
 			if state.Phase == recording.PhaseIdle || state.Phase == recording.PhaseError || state.Phase == recording.PhaseFinishing {
 				controller.feedback.Stop(true)
 			}
@@ -750,7 +808,11 @@ func main() {
 				if !e.Pressed {
 					combination = ""
 				}
-				mygo.RunOnMain(func() { hubApp.SetShortcutPressing(combination) })
+				mygo.RunOnMain(func() {
+					if !hubApp.GuideShortcutPressing(combination) {
+						hubApp.SetShortcutPressing(combination)
+					}
+				})
 				return
 			}
 			if !e.Pressed {
@@ -799,7 +861,7 @@ func main() {
 					}
 					if activeSessionID != "" && machine.State().Context.SessionID == activeSessionID {
 						machine.SwitchMode(mode)
-						controller.configureFloating(mode)
+						controller.configureFloating(machine.State().Context.Mode)
 						if state := machine.State(); state.Phase == recording.PhaseError {
 							controller.stopAudio()
 							controller.clearSession()
@@ -840,6 +902,18 @@ func main() {
 
 		if err := native.KeyboardStart(); err != nil {
 			log.Println("keyboard:", err)
+		}
+		// Typeless's lite setup is also used when permissions are missing.
+		if !cfg.OnboardingCompleted || native.AudioPermissionStatus() != 1 || !native.AccessibilityPermission(false) {
+			step := 0
+			if cfg.OnboardingStep != nil {
+				step = *cfg.OnboardingStep
+			}
+			if native.AudioPermissionStatus() != 1 || !native.AccessibilityPermission(false) {
+				step = 0
+			}
+			hubApp.StartOnboarding(step)
+			hubApp.Show()
 		}
 	})
 

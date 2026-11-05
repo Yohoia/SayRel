@@ -43,6 +43,7 @@ type focusedInputJSON struct {
 	SelectedText string `json:"selectedText"`
 	IsSecure     bool   `json:"isSecure"`
 	SecureInput  bool   `json:"secureInput"`
+	IsEditable   *bool  `json:"isEditable"`
 }
 
 type visibleTextJSON struct {
@@ -90,6 +91,7 @@ func capture(cfg Config, f fetchers) *providers.ContextSnapshot {
 			secure := el.IsSecure || el.SecureInput || el.Subrole == "AXSecureTextField"
 			input := &providers.FocusedInput{Role: el.Role, IsSecure: secure}
 			if !secure {
+				input.IsEditable = el.IsEditable
 				input.ValuePreview = el.ValuePreview
 				input.SelectedText = el.SelectedText
 			}

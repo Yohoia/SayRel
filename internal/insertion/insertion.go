@@ -75,6 +75,7 @@ type InputSnapshot struct {
 	CaretLocation   int
 	SelectionLength int
 	HasMarkedText   bool
+	IsEditable      *bool
 }
 
 type rawInputState struct {
@@ -85,6 +86,7 @@ type rawInputState struct {
 	CaretLocation   *int    `json:"caretLocation"`
 	SelectionLength *int    `json:"selectionLength"`
 	HasMarkedText   *bool   `json:"hasMarkedText"`
+	IsEditable      *bool   `json:"isEditable"`
 }
 
 // readRaw mirrors readInputState: the parsed JSON snapshot, or a zero value
@@ -114,13 +116,13 @@ func parseSnapshot(raw rawInputState) (*InputSnapshot, bool) {
 	if !*raw.HasFocus || *raw.SecureInput || *raw.HasMarkedText {
 		return nil, false
 	}
-	if len(*raw.Value) > 12000 {
+	if textutil.UTF16Len(*raw.Value) > 12000 {
 		return nil, false
 	}
 	if *raw.CaretLocation < 0 || *raw.SelectionLength < 0 {
 		return nil, false
 	}
-	if *raw.CaretLocation+*raw.SelectionLength > len(*raw.Value) {
+	if *raw.CaretLocation+*raw.SelectionLength > textutil.UTF16Len(*raw.Value) {
 		return nil, false
 	}
 	return &InputSnapshot{
@@ -131,6 +133,7 @@ func parseSnapshot(raw rawInputState) (*InputSnapshot, bool) {
 		CaretLocation:   *raw.CaretLocation,
 		SelectionLength: *raw.SelectionLength,
 		HasMarkedText:   *raw.HasMarkedText,
+		IsEditable:      raw.IsEditable,
 	}, true
 }
 
@@ -156,13 +159,26 @@ func (s *Service) InsertText(text string, opts InsertOptions) Outcome {
 		isCancelled = func() bool { return false }
 	}
 	dispatch := func() int32 { return s.Backend.InsertText(payload) }
-	return s.deliverText(payload, dispatch, isCancelled)
+	return s.deliverText(payload, dispatch, isCancelled, nil)
+}
+
+// ReplaceText delivers Typeless's replace result only to the captured input.
+// A changed/unreadable/read-only target returns a card outcome, never a paste
+// into the newly focused application. Replacement never adds a trailing space.
+func (s *Service) ReplaceText(text string, expected *InputSnapshot, isCancelled func() bool) Outcome {
+	if expected == nil {
+		return Outcome{Verification: VerificationBlocked, Method: MethodNative, Error: "target-unavailable"}
+	}
+	if isCancelled == nil {
+		isCancelled = func() bool { return false }
+	}
+	return s.deliverText(text, func() int32 { return s.Backend.InsertText(text) }, isCancelled, expected)
 }
 
 // InsertRichText mirrors insertRichText.
 func (s *Service) InsertRichText(html, text string) Outcome {
 	dispatch := func() int32 { return s.Backend.InsertRichText(html, text) }
-	return s.deliverText(text, dispatch, func() bool { return false })
+	return s.deliverText(text, dispatch, func() bool { return false }, nil)
 }
 
 // DeleteBackward mirrors deleteBackward.
@@ -199,7 +215,7 @@ func (s *Service) ReadInputState(timeoutMs int32) *InputSnapshot {
 	return snap
 }
 
-func (s *Service) deliverText(payload string, dispatch func() int32, isCancelled func() bool) Outcome {
+func (s *Service) deliverText(payload string, dispatch func() int32, isCancelled func() bool, expected *InputSnapshot) Outcome {
 	if isCancelled() {
 		return Outcome{Verification: VerificationNotAttempted, Method: MethodNative, Error: "cancelled"}
 	}
@@ -216,6 +232,14 @@ func (s *Service) deliverText(payload string, dispatch func() int32, isCancelled
 	var before *InputSnapshot
 	if rawOK {
 		before, _ = parseSnapshot(raw)
+	}
+	if expected != nil {
+		if before == nil || !boolTrue(before.IsEditable) || !boolTrue(expected.IsEditable) {
+			return Outcome{Verification: VerificationBlocked, Method: MethodNative, Error: "target-not-editable"}
+		}
+		if before.TargetID != expected.TargetID || before.Value != expected.Value || before.CaretLocation != expected.CaretLocation || before.SelectionLength != expected.SelectionLength {
+			return Outcome{Verification: VerificationBlocked, Method: MethodNative, Error: "target-changed"}
+		}
 	}
 	if isCancelled() {
 		return Outcome{Verification: VerificationNotAttempted, Method: MethodNative, Error: "cancelled"}

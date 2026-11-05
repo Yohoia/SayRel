@@ -3,6 +3,7 @@
 var probeValue = "Synthetic acceptance: "
 var probeWindow *mygo.Window
 var probeFocus = true
+var probeSelection *[2]int
 
 func main() {
 	mygo.App.SetName("SayRel Native Acceptance")
@@ -20,6 +21,10 @@ func main() {
 					if probeFocus {
 						field.Focus()
 						probeFocus = false
+					}
+					if probeSelection != nil {
+						field.SetTextSelection(probeSelection[0], probeSelection[1])
+						probeSelection = nil
 					}
 				})
 			}),
@@ -76,4 +81,34 @@ func runNativeProbe() {
 	} else {
 		report["native_insertion"] = "failed"
 	}
+	if report["native_insertion"] != "passed" { return }
+	const prefix, selected, suffix = "Before🙂 ", "旧文本", " after"
+	mygo.RunOnMain(func() {
+		probeValue = prefix + selected + suffix
+		probeSelection = &[2]int{len([]rune(prefix)), len([]rune(prefix+selected))}
+		probeWindow.Invalidate()
+	})
+	deadline = time.Now().Add(5*time.Second)
+	var origin *insertion.InputSnapshot
+	for time.Now().Before(deadline) {
+		origin = insert.ReadInputState(80)
+		if origin != nil && origin.Value == prefix+selected+suffix && origin.SelectionLength == 3 { break }
+		time.Sleep(50*time.Millisecond)
+	}
+	if origin == nil || origin.Value != prefix+selected+suffix || origin.SelectionLength != 3 {
+		report["native_replacement"] = "blocked"
+		report["replacement_reason"] = "owned_selection_not_available"
+		return
+	}
+	result := insert.ReplaceText("改写🙂", origin, func()bool { return !probeWindow.IsFocused() })
+	mygo.RunOnMain(func(){ actual = probeValue })
+	report["replacement_verification"] = result.Verification
+	report["replacement_error"] = result.Error
+	report["replacement_editable"] = origin.IsEditable != nil && *origin.IsEditable
+	report["replacement_exact_match"] = actual == prefix+"改写🙂"+suffix
+	time.Sleep(350*time.Millisecond)
+	report["replacement_clipboard_restored"] = mygo.Clipboard.ReadText()==saved
+	if result.OK && result.Verification==insertion.VerificationVerified && actual==prefix+"改写🙂"+suffix && mygo.Clipboard.ReadText()==saved {
+		report["native_replacement"]="passed"
+	}else{report["native_replacement"]="failed"}
 }

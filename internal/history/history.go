@@ -39,10 +39,11 @@ type Asr struct {
 
 // Refinement mirrors RefinementOutcome.
 type Refinement struct {
-	Kind       string `json:"kind"`
-	ProviderID string `json:"providerId,omitempty"`
-	Model      string `json:"model,omitempty"`
-	Changed    bool   `json:"changed,omitempty"`
+	Kind          string `json:"kind"`
+	ProviderID    string `json:"providerId,omitempty"`
+	Model         string `json:"model,omitempty"`
+	Changed       bool   `json:"changed,omitempty"`
+	PromptVersion string `json:"promptVersion,omitempty"`
 }
 
 // Insertion mirrors InsertionOutcome.

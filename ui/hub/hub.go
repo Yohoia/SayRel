@@ -156,6 +156,9 @@ type App struct {
 	pageScroll               ui.ScrollState
 	modalScroll              ui.ScrollState
 	tourOpen                 bool
+	guide                    guideState
+	setup                    setupState
+	guideActions             GuideActions
 	providers                providers.ServiceProviders
 	onSaveProviders          func(providers.ServiceProviders) error
 	providerTab              int
@@ -273,6 +276,14 @@ func (a *App) SetRoute(route Route) {
 
 // OpenMenu opens the settings modal on a section, like openSettingsHub.
 func (a *App) OpenMenu(menu Menu) {
+	if a.setup.active {
+		a.SuspendGuide()
+		a.setup.active = false
+	}
+	if a.guide.feature != "" {
+		a.exitTour()
+		a.tourOpen = false
+	}
 	if menu == MenuProviders {
 		a.SetRoute(RouteProviders)
 		return
@@ -313,6 +324,7 @@ func (a *App) Show() {
 // Hide keeps the app in the menu bar while the window is closed, matching
 // the tray-resident SayRel behavior.
 func (a *App) Hide() {
+	a.SuspendGuide()
 	a.StopHistoryPlayback()
 	if a.win != nil {
 		a.win.Hide()

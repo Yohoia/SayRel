@@ -57,3 +57,11 @@ the upstream files here for easy diffing.
   `keychainDelete` store generic passwords in the macOS keychain for a
   `service` + `account` pair. It replaces Electron `safeStorage` for
   persisting provider API credentials.
+
+## 2026-11-05 — Ask anything editable capability
+
+- `InputHelper.swift`: `getCurrentInputState` additionally reports `isEditable`,
+  using AX writability of `AXValue` / `AXSelectedText` on text inputs. This
+  adapts Typeless's `input_capabilities.is_editable` for reply/replace routing;
+  an AX text-field role alone is insufficient because it also covers read-only
+  fields. Existing paste, clipboard restoration and verification are unchanged.

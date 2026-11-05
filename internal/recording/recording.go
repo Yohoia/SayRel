@@ -168,6 +168,8 @@ type Session struct {
 	Live              LiveSession
 	HistoryRetry      bool
 	HistoryRefinement bool
+	Practice          *OwnedPracticeTarget
+	CapturedContext   any
 
 	stopCh   chan struct{}
 	stopOnce sync.Once
@@ -200,13 +202,15 @@ type Input struct {
 
 // Result is the subset of VoiceFlowResult the machine hands back.
 type Result struct {
-	ID           string
-	Transcript   string
-	SelectedText string
-	Refined      string
-	Delivery     string
-	Mode         Mode
-	DurationMs   int64
+	ID             string
+	Transcript     string
+	SelectedText   string
+	Refined        string
+	Delivery       string
+	Mode           Mode
+	DurationMs     int64
+	Practice       *OwnedPracticeTarget
+	RefinementKind string
 }
 
 // Completion is the outcome of Finish.
@@ -246,15 +250,17 @@ type Options struct {
 
 // Machine owns the single active recording session.
 type Machine struct {
-	mu            sync.Mutex
-	handler       Handler
-	opts          Options
-	state         State
-	session       *Session
-	disabled      bool
-	retryInput    *Input
-	countdown     *time.Ticker
-	countdownDone chan struct{}
+	mu             sync.Mutex
+	handler        Handler
+	opts           Options
+	state          State
+	session        *Session
+	disabled       bool
+	practiceOwner  int
+	practiceTarget *PracticeTarget
+	retryInput     *Input
+	countdown      *time.Ticker
+	countdownDone  chan struct{}
 
 	partialMu        sync.Mutex
 	partialSeq       int
@@ -310,9 +316,13 @@ func (m *Machine) UpdateSessionConfig(update func(any) any) {
 // SwitchMode ports recordingMachine.switchMode for a physical shortcut
 // chord upgrade (for example Fn -> Fn+Shift). Keep the same audio session.
 func (m *Machine) SwitchMode(mode Mode) {
+	defer m.emitState()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.disabled || m.session == nil || (m.state.Phase != PhaseStarting && m.state.Phase != PhaseRecording) {
+		return
+	}
+	if m.session.Practice != nil && mode != m.session.Practice.Target.Mode {
 		return
 	}
 	var issue *Issue
@@ -404,7 +414,11 @@ func (m *Machine) Dispatch(e Event) <-chan Completion {
 
 // Start begins a session. It mirrors the original start: a no-op when
 // disabled, when a session is active, or during a long press.
-func (m *Machine) Start(mode Mode, handsFree bool) string { return m.start(mode, handsFree) }
+func (m *Machine) Start(mode Mode, handsFree bool) string {
+	id := m.start(mode, handsFree)
+	m.emitState()
+	return id
+}
 
 func (m *Machine) start(mode Mode, handsFree bool) string {
 	m.mu.Lock()
@@ -416,7 +430,16 @@ func (m *Machine) start(mode Mode, handsFree bool) string {
 	if requested == "" {
 		requested = m.handler.DefaultMode()
 	}
-	if issue := m.handler.StartIssue(requested); issue != nil {
+	if m.practiceOwner != 0 && (m.practiceTarget == nil || requested != m.practiceTarget.Mode) {
+		return ""
+	}
+	issue := m.handler.StartIssue(requested)
+	if m.practiceTarget != nil {
+		if h, ok := m.handler.(interface{ StartPracticeIssue(Mode, any) *Issue }); ok {
+			issue = h.StartPracticeIssue(requested, m.handler.SnapshotConfig())
+		}
+	}
+	if issue != nil {
 		m.releaseSessionLocked()
 		m.retryInput = nil
 		m.state = State{Phase: PhaseError, Context: Context{
@@ -425,6 +448,13 @@ func (m *Machine) start(mode Mode, handsFree bool) string {
 		return ""
 	}
 	session := m.newSession(requested)
+	if session.Practice == nil {
+		if h, ok := m.handler.(interface {
+			BeginSessionContext(context.Context, any) any
+		}); ok {
+			session.CapturedContext = h.BeginSessionContext(session.ctx, session.Config)
+		}
+	}
 	m.session = session
 	m.retryInput = nil
 	m.state = State{Phase: PhaseStarting, Context: Context{
@@ -500,6 +530,7 @@ func (m *Machine) runCountdown(session *Session, t *time.Ticker, done <-chan str
 // MarkStreaming mirrors markStreaming: the microphone started, so the phase
 // advances from starting to recording and the session clock restarts.
 func (m *Machine) MarkStreaming() {
+	defer m.emitState()
 	m.mu.Lock()
 	s := m.session
 	if s == nil || m.state.Phase != PhaseStarting {
@@ -548,9 +579,8 @@ func (m *Machine) OnPartial(fn func(sessionID, text string)) (unsubscribe func()
 	}
 }
 
-// OnState subscribes to state snapshots. The countdown publishes one snapshot
-// every second while a session is active; other transitions update State()
-// without emitting, since the renderer drives the visible lifecycle itself.
+// OnState subscribes to lifecycle and countdown snapshots. Notifications run
+// after releasing the session lock so native views can read/update the scope.
 func (m *Machine) OnState(fn func(State)) (unsubscribe func()) {
 	m.stateMu.Lock()
 	m.stateSeq++
@@ -712,6 +742,10 @@ func (m *Machine) RetryHistory(id string, refine bool) (<-chan Completion, error
 		m.mu.Unlock()
 		return nil, errors.New("Wait for the current recording to finish processing")
 	}
+	if m.practiceOwner != 0 {
+		m.mu.Unlock()
+		return nil, errors.New("Exit the practice before retrying history")
+	}
 	s := m.newSession(ModeVoiceTranscript)
 	s.ID, s.HistoryRetry, s.HistoryRefinement = id, true, refine
 	m.session, m.retryInput = s, nil
@@ -743,6 +777,7 @@ func (m *Machine) RetryHistory(id string, refine bool) (<-chan Completion, error
 // Finish transitions to finishing and runs the pipeline. It returns a
 // channel that receives the completion, or nil when no session is active.
 func (m *Machine) Finish() <-chan Completion {
+	defer m.emitState()
 	m.mu.Lock()
 	s := m.session
 	if s == nil {
@@ -793,7 +828,7 @@ func (m *Machine) runFinish(s *Session, ch chan Completion) {
 	config := s.Config
 	m.mu.Unlock()
 
-	input := Input{Kind: InputAudio, PCM: pcm, Mode: mode, DurationMs: durationMs, Config: config}
+	input := Input{Kind: InputAudio, PCM: pcm, Mode: mode, DurationMs: durationMs, Config: config, Context: s.CapturedContext}
 	if len(pcm) == 0 {
 		m.Cancel()
 		ch <- Completion{Err: errors.New("recording: no audio captured")}
@@ -823,6 +858,7 @@ func (m *Machine) runFinish(s *Session, ch chan Completion) {
 
 // complete mirrors the idle-returning tail of the original complete().
 func (m *Machine) complete(s *Session, result *Result) {
+	defer m.emitState()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.session != s {
@@ -835,6 +871,7 @@ func (m *Machine) complete(s *Session, result *Result) {
 
 // Cancel aborts the active session and returns to idle.
 func (m *Machine) Cancel() {
+	defer m.emitState()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	mode := m.state.Context.Mode
@@ -846,6 +883,7 @@ func (m *Machine) Cancel() {
 // fail mirrors the original fail(): release the session and enter error with
 // an issue whose kind depends on the phase where the failure happened.
 func (m *Machine) fail(s *Session, err error) {
+	defer m.emitState()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.session != s {
@@ -886,13 +924,22 @@ func (m *Machine) failLocked(s *Session, err error) {
 
 func (m *Machine) newSession(mode Mode) *Session {
 	ctx, cancel := context.WithCancel(context.Background())
+	var practice *OwnedPracticeTarget
+	config := m.handler.SnapshotConfig()
+	if m.practiceTarget != nil {
+		practice = &OwnedPracticeTarget{OwnerID: m.practiceOwner, Target: *m.practiceTarget}
+		if h, ok := m.handler.(interface{ PracticeConfig(any) any }); ok {
+			config = h.PracticeConfig(config)
+		}
+	}
 	return &Session{
+		Practice:     practice,
 		ID:           m.handler.NewID(),
 		AsrRequestID: m.handler.NewID(),
 		StartedAt:    time.Now(),
 		Mode:         mode,
 		Frames:       [][]float32{},
-		Config:       m.handler.SnapshotConfig(),
+		Config:       config,
 		stopCh:       make(chan struct{}),
 		ctx:          ctx,
 		cancel:       cancel,

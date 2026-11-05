@@ -17,6 +17,12 @@ func (a *App) View(c *ui.Context) {
 		a.micLevel = a.micLevelFn()
 		a.micDisplayLevel = microphoneDisplayLevel(a.micLevel, a.micDisplayLevel)
 	}
+	if a.setup.active {
+		a.onboardingPage(c, p)
+		a.microphoneDialog(c, p)
+		a.guideShortcutDialog(c, p)
+		return
+	}
 
 	ui.Column(c).Fill().Background(p.backgroundMain).Children(func() {
 		ui.Row(c).Grow(1).AlignItems(ui.Stretch).Children(func() {
@@ -31,9 +37,10 @@ func (a *App) View(c *ui.Context) {
 	a.dictionaryImport(c, p)
 	a.microphoneDialog(c, p)
 	a.providerEditor(c, p)
-	a.translationTargetDialog(c, p)
 	a.languageVariantsDialog(c, p)
 	a.featureTour(c, p)
+	a.translationTargetDialog(c, p)
+	a.guideShortcutDialog(c, p)
 	a.answerDialogView(c, p)
 	a.historyDetails(c, p)
 	a.confirmationDialog(c, p)

@@ -72,9 +72,8 @@ func (a *App) personalSection(c *ui.Context, p palette) {
 	})
 }
 
-// BH1/NH1: the original feature picker. The practice/onboarding engine
-// belongs to M6; do not simulate completion with a fabricated three-step tour.
-func (a *App) featureTour(c *ui.Context, p palette) {
+// BH1/NH1: the original feature picker, opening the real practice pipeline.
+func (a *App) featureTourPicker(c *ui.Context, p palette) {
 	width, height := c.Size()
 	ui.DialogBase(c, &a.tourOpen, func(backdrop, panel ui.Element) {
 		backdrop.Background(p.scrim)
@@ -83,6 +82,9 @@ func (a *App) featureTour(c *ui.Context, p palette) {
 			ui.Column(c).AlignItems(ui.Center).Gap(8).Children(func() {
 				hubText(c, "探索关键功能").Font("Prompt").FontSize(36).FixedLineHeight(40).FontWeight(500).TextColor(p.textPrimary)
 				hubText(c, "关于口述、翻译和提问的指导示例。").FontSize(16).FixedLineHeight(24).TextColor(p.textSecondary)
+				if a.guide.err != "" {
+					ui.Text(c, localized(c, a.guide.err)).FontSize(14).TextColor(p.errorMain).Wrap()
+				}
 			})
 			scroll(c.Key("tour-features")).Grow(1).Children(func() {
 				ui.Row(c).Gap(24).Children(func() {
@@ -104,12 +106,14 @@ func (a *App) featureTour(c *ui.Context, p palette) {
 								hubText(c, item.title).Font("Prompt").FontSize(24).FixedLineHeight(28).FontWeight(500).TextColor(p.textPrimary).MaxLines(1)
 								hubText(c, item.description).FontSize(14).FixedLineHeight(22).TextColor(p.textTertiary).Wrap()
 							})
-							pillButton(c, p, "tour-start-"+item.key, "开始", true).Disabled(true)
+							if pillButton(c, p, "tour-start-"+item.key, "开始", true).Label(localized(c, "开始") + ": " + localized(c, item.title)).Clicked() {
+								a.beginTour(item.key)
+							}
 						})
 					}
 				})
 			})
-			if compactIcon(c, p, "tour-close", "关闭", "close").Absolute().Right(12).Top(12).Size(24, 24).Clicked() {
+			if compactIcon(c, p, "tour-close", "关闭", "close").Label(guideText(c, "Close feature tour", "关闭功能导览")).Absolute().Right(12).Top(12).Size(24, 24).Clicked() {
 				a.tourOpen = false
 			}
 		})

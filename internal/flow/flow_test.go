@@ -619,7 +619,11 @@ func TestTranslationAndQuestionUseSelectedModelAndDelivery(t *testing.T) {
 					t.Error(err)
 				}
 				messages = body.Messages
-				io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"model answer"}}]}`)
+				content := "model answer"
+				if mode == recording.ModeAskAnything {
+					content = `{"delivery":"reply","refine_text":"model answer"}`
+				}
+				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": content}}}})
 			}))
 			defer llm.Close()
 			cfg := testConfig(asr.URL, llm.URL)

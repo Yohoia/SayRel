@@ -150,6 +150,13 @@ public func getCurrentInputState(_ timeoutMs: Int32) -> UnsafeMutablePointer<CCh
             payload["role"] = role as? String
         }
         if ["AXTextArea", "AXTextField", "AXComboBox"].contains(role as? String ?? "") {
+            // Typeless exposes input_capabilities.is_editable. Report the
+            // actual AX capability; the role alone also covers read-only fields.
+            var valueSettable = DarwinBoolean(false)
+            var selectionSettable = DarwinBoolean(false)
+            AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &valueSettable)
+            AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &selectionSettable)
+            payload["isEditable"] = valueSettable.boolValue || selectionSettable.boolValue
             var value: CFTypeRef?
             if AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success,
                let text = value as? String, text.utf16.count <= 12000 {
@@ -164,6 +171,8 @@ public func getCurrentInputState(_ timeoutMs: Int32) -> UnsafeMutablePointer<CCh
                 hasMarkedText = markedRange.length > 0
             }
             payload["hasMarkedText"] = hasMarkedText
+        } else {
+            payload["isEditable"] = false
         }
         payload["hasFocus"] = true
     } else {

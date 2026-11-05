@@ -51,7 +51,7 @@ def main():
                 raise SystemExit("BLOCKED: native probe did not report before its deadline")
             result = json.loads(report.read_text())
             print(json.dumps(result, ensure_ascii=False, indent=2))
-            if result.get("native_insertion") != "passed":
+            if result.get("native_insertion") != "passed" or result.get("native_replacement") != "passed":
                 raise SystemExit(1)
         finally:
             # Only match this exact owned temporary executable; never quit

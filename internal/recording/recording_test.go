@@ -310,7 +310,11 @@ func TestCountdownPublishesTimeoutState(t *testing.T) {
 	h := &fakeHandler{}
 	m := New(h, Options{Handler: h, Countdown: 30 * time.Second, StopTimeout: time.Second})
 	states := make(chan State, 8)
-	m.OnState(func(s State) { states <- s })
+	m.OnState(func(s State) {
+		if s.Context.RecorderTimeoutState != nil {
+			states <- s
+		}
+	})
 	m.start(ModeVoiceTranscript, false)
 	m.MarkStreaming()
 
