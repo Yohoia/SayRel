@@ -38,8 +38,17 @@ var homeStatIcons = loadHomeStatIcons()
 var supplementalSVGs embed.FS
 
 func init() {
-	for _, name := range []string{"language", "hotkeys", "system", "chevron-down"} {
+	for _, name := range []string{"language", "hotkeys", "system", "audio", "chevron-down"} {
 		data, err := supplementalSVGs.ReadFile("assets/settings-" + name + ".svg")
+		if err != nil {
+			panic(err)
+		}
+		referenceIcons[name] = ui.MustParseSVG(data)
+	}
+	// So's reset (WB, DGFxDefo.js) and clear (MUI Close Fc, mB0jywdG.js).
+	// Translation targets: Do edit, Oo trash and pn's open-dropdown close.
+	for name, file := range map[string]string{"shortcut-reset": "reset", "shortcut-clear": "close", "target-edit": "edit", "target-trash": "trash", "target-close": "close-small", "check-circle": "check-circle", "mic-chevron": "chevron-right", "expand-more": "expand-more", "expand-less": "expand-less"} {
+		data, err := supplementalSVGs.ReadFile("assets/settings-" + file + ".svg")
 		if err != nil {
 			panic(err)
 		}

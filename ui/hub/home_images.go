@@ -72,3 +72,15 @@ var tourTranslateIcon = func() *ui.SVG {
 	}
 	return ui.MustParseSVG(raw)
 }()
+
+// Lo (DyuUATRn.js:2772): the translation-target preview background.
+//
+//go:embed assets/settings-translation.webp
+var translationPreviewData []byte
+var translationPreviewImage = func() ui.ImageSource {
+	image, err := ui.DecodeImage(translationPreviewData)
+	if err != nil {
+		panic(err)
+	}
+	return image
+}()

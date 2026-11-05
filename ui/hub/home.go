@@ -218,19 +218,8 @@ func (a *App) homeShortcutRow(c *ui.Context, p palette, sc shortcutCard, last bo
 	})
 }
 
-func homeKeyLabel(key string) string {
-	switch key {
-	case "KeyCode179", "KeyCode63", "Globe":
-		return "Fn"
-	case "LeftShift", "RightShift", "LeftControl", "RightControl", "LeftAlt", "RightAlt", "LeftCommand", "RightCommand":
-		if strings.HasPrefix(key, "Left") {
-			return "Left " + strings.TrimPrefix(key, "Left")
-		}
-		return "Right " + strings.TrimPrefix(key, "Right")
-	default:
-		return key
-	}
-}
+// homeKeyLabel shows a key as the settings caps do (Fs).
+func homeKeyLabel(key string) string { return shortcutKeyLabel(key) }
 
 func (a *App) homeUseCasesGrid(c *ui.Context, p palette) {
 	ui.Column(c).Gap(12).Children(func() {

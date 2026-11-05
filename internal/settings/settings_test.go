@@ -25,7 +25,7 @@ func TestDefaults(t *testing.T) {
 	if d.Shortcut != (ShortcutBinding{Accelerator: "Fn", Style: ShortcutStyleToggle, Enabled: true}) {
 		t.Fatalf("Shortcut = %+v", d.Shortcut)
 	}
-	if d.AskAnythingShortcut.Accelerator != "Fn+Space" || d.TranslationShortcut.Accelerator != "Fn+Shift" {
+	if d.AskAnythingShortcut.Accelerator != "Fn+Space" || d.TranslationShortcut.Accelerator != "Fn+LeftShift" {
 		t.Fatalf("reference shortcuts = %q / %q", d.AskAnythingShortcut.Accelerator, d.TranslationShortcut.Accelerator)
 	}
 	if d.SoundVolume != 0.6 {
@@ -132,4 +132,31 @@ func TestNormalizeTranslationTargets(t *testing.T) {
 			t.Fatalf("got %v / %q, want %v / en", langs, current, want)
 		}
 	})
+}
+
+func TestMergeMigratesTranslationDefault(t *testing.T) {
+	persisted := Defaults()
+	persisted.TranslationShortcut.Accelerator = "Fn+Shift"
+	if got := MergeSettings(&persisted).TranslationShortcut.Accelerator; got != "Fn+LeftShift" {
+		t.Fatalf("old translation default migrated to %q, want Fn+LeftShift", got)
+	}
+	persisted.TranslationShortcut.Accelerator = "Fn+RightShift"
+	if got := MergeSettings(&persisted).TranslationShortcut.Accelerator; got != "Fn+RightShift" {
+		t.Fatalf("recorded shortcut changed to %q", got)
+	}
+}
+
+func TestShortcutAccelerators(t *testing.T) {
+	s := Defaults()
+	s.SetAccelerators("shortcut", []string{"Fn", "RightAlt"})
+	if got := Accelerators(s, "shortcut"); !reflect.DeepEqual(got, []string{"Fn", "RightAlt"}) {
+		t.Fatalf("Accelerators = %v", got)
+	}
+	if s.AdditionalShortcuts["shortcut"][0].Style != ShortcutStyleToggle {
+		t.Fatalf("new binding style = %q", s.AdditionalShortcuts["shortcut"][0].Style)
+	}
+	s.SetAccelerators("translationShortcut", nil)
+	if s.TranslationShortcut.Enabled || len(Accelerators(s, "translationShortcut")) != 0 {
+		t.Fatalf("empty list must disable the feature: %+v", s.TranslationShortcut)
+	}
 }

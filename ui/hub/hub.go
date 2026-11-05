@@ -49,10 +49,14 @@ const (
 // main.go fills it from settings.Store.Get() and the native permission
 // checks, keeping this package free of the native layer.
 type SettingsView struct {
-	Appearance            string
-	DictationShortcut     string
-	TranslationShortcut   string
-	AskAnythingShortcut   string
+	Appearance          string
+	DictationShortcut   string
+	TranslationShortcut string
+	AskAnythingShortcut string
+	// ShortcutBindings holds every binding per feature ("dictate",
+	// "translate", "ask"), like Typeless featureShortcutBindings. The
+	// single fields above are the first binding of each.
+	ShortcutBindings      map[string][]string
 	MicDevice             string
 	MicDevices            []MicDevice
 	MicDefaultLabel       string
@@ -104,9 +108,11 @@ type App struct {
 	onOpenUseCase           func(name, url, application string)
 	onCheckUpdates          func()
 	micLevelFn              func() float32
-	shortcutCapturing       bool
+	shortcut                shortcutEditor
 	micTesting              bool
 	micLevel                float32
+	micDisplayLevel         float64
+	onRefreshMicDevices     func()
 	version                 string
 	micTicker               *time.Ticker
 	micTickerDone           chan struct{}
@@ -144,26 +150,29 @@ type App struct {
 	micDialog               bool
 	languageDialog          string
 	addingTranslationTarget bool
-	shortcutTarget          string
-	pageScroll              ui.ScrollState
-	modalScroll             ui.ScrollState
-	tourOpen                bool
-	providers               providers.ServiceProviders
-	onSaveProviders         func(providers.ServiceProviders) error
-	providerTab             int
-	unavailableProviders    []string
-	providerDialog          bool
-	providerDraft           providers.Profile
-	providerBaseline        providers.Profile
-	providerBaselineModel   string
-	providerVolcLegacy      bool
-	providerModel           string
-	providerModelInput      string
-	providerShowSecret      bool
-	providerError           string
-	providerTesting         bool
-	providerGeneration      int
-	providerResults         chan providerResult
+	// Typeless storageKey histories (TRANSLATION_MODE_TARGET_LANGUAGE_HISTORY,
+	// INTERFACE_LANGUAGE_HISTORY), newest first.
+	translationTargetHistory []string
+	interfaceLanguageHistory []string
+	pageScroll               ui.ScrollState
+	modalScroll              ui.ScrollState
+	tourOpen                 bool
+	providers                providers.ServiceProviders
+	onSaveProviders          func(providers.ServiceProviders) error
+	providerTab              int
+	unavailableProviders     []string
+	providerDialog           bool
+	providerDraft            providers.Profile
+	providerBaseline         providers.Profile
+	providerBaselineModel    string
+	providerVolcLegacy       bool
+	providerModel            string
+	providerModelInput       string
+	providerShowSecret       bool
+	providerError            string
+	providerTesting          bool
+	providerGeneration       int
+	providerResults          chan providerResult
 }
 
 // NewApp returns a hub state on its home page, the default route qB[0].
@@ -196,6 +205,11 @@ func cloneSettingsView(s SettingsView) SettingsView {
 	s.TranslationTargets = append([]string(nil), s.TranslationTargets...)
 	s.PreferredLanguages = append([]string(nil), s.PreferredLanguages...)
 	s.MicDevices = append([]MicDevice(nil), s.MicDevices...)
+	bindings := make(map[string][]string, len(s.ShortcutBindings))
+	for key, values := range s.ShortcutBindings {
+		bindings[key] = append([]string(nil), values...)
+	}
+	s.ShortcutBindings = bindings
 	return s
 }
 func (a *App) commitSettings() error {
@@ -227,6 +241,18 @@ func (a *App) SetOnMicTestToggle(fn func(enable bool, device string) error) { a.
 
 func (a *App) SetMicLevelFn(fn func() float32) { a.micLevelFn = fn }
 
+// SetOnRefreshMicDevices reloads the device list before the microphone
+// modal opens, as Ox1 calls refreshDevices.
+func (a *App) SetOnRefreshMicDevices(fn func()) { a.onRefreshMicDevices = fn }
+
+// SetMicDevices replaces the listed input devices and the default's name.
+func (a *App) SetMicDevices(devices []MicDevice, defaultLabel string) {
+	a.settings.MicDevices = append([]MicDevice(nil), devices...)
+	a.settings.MicDefaultLabel = defaultLabel
+	a.savedSettings.MicDevices = append([]MicDevice(nil), devices...)
+	a.savedSettings.MicDefaultLabel = defaultLabel
+}
+
 // SetOnOpenUseCase opens a home-page use case: main.go prefers launching the
 // named application and falls back to the URL.
 func (a *App) SetOnOpenUseCase(fn func(name, url, application string)) { a.onOpenUseCase = fn }
@@ -236,26 +262,6 @@ func (a *App) SetVersion(version string) { a.version = version }
 
 // SetOnCheckUpdates wires the home-page footer's update action.
 func (a *App) SetOnCheckUpdates(fn func()) { a.onCheckUpdates = fn }
-
-// SetCapturedShortcut finishes a shortcut-recording gesture and stores the
-// captured accelerator in the settings view.
-func (a *App) SetCapturedShortcut(acc string) {
-	if !a.shortcutCapturing {
-		return
-	}
-	a.shortcutCapturing = false
-	switch a.shortcutTarget {
-	case "translate":
-		a.settings.TranslationShortcut = acc
-	case "ask":
-		a.settings.AskAnythingShortcut = acc
-	default:
-		a.settings.DictationShortcut = acc
-	}
-	if a.onChange != nil {
-		_ = a.commitSettings()
-	}
-}
 
 // Route returns the sidebar page currently shown.
 func (a *App) Route() Route { return a.route }

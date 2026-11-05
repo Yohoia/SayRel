@@ -12,6 +12,7 @@ func (a *App) View(c *ui.Context) {
 	p := paletteFor(c.Theme().Dark)
 	if a.micTesting && a.micLevelFn != nil {
 		a.micLevel = a.micLevelFn()
+		a.micDisplayLevel = microphoneDisplayLevel(a.micLevel, a.micDisplayLevel)
 	}
 
 	ui.Column(c).Fill().Background(p.backgroundMain).Children(func() {
@@ -27,7 +28,8 @@ func (a *App) View(c *ui.Context) {
 	a.dictionaryImport(c, p)
 	a.microphoneDialog(c, p)
 	a.providerEditor(c, p)
-	a.languagePicker(c, p)
+	a.translationTargetDialog(c, p)
+	a.languageVariantsDialog(c, p)
 	a.featureTour(c, p)
 	a.answerDialogView(c, p)
 	a.historyDetails(c, p)

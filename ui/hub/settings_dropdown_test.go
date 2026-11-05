@@ -4,6 +4,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -38,12 +39,12 @@ func TestSettingsUseAnchoredDropdowns(t *testing.T) {
 	if !a.modalOpen || a.settings.Language != "zh-CN" {
 		t.Fatal("Escape changed the choice or closed Settings")
 	}
-	click("英语")
+	click("翻译目标: 英语")
 	if a.languageDialog != "translation" {
 		t.Fatal("translation targets must retain their original modal")
 	}
 	for _, language := range []struct{ query, native, code string }{{"Japanese", "日本語", "ja"}, {"German", "Deutsch", "de"}} {
-		click("添加另一种语言")
+		click("翻译目标: 添加另一种语言")
 		tt.Type(language.query)
 		tt.Frame()
 		save(t, os.Getenv("SAYREL_SHOTS"), "translation-dropdown-"+language.code, tt)
@@ -52,29 +53,32 @@ func TestSettingsUseAnchoredDropdowns(t *testing.T) {
 			t.Fatalf("target not saved: %v", a.settings.TranslationTargets)
 		}
 	}
-	click("添加另一种语言")
+	click("翻译目标: 添加另一种语言")
 	if a.addingTranslationTarget || len(a.settings.TranslationTargets) != 3 {
 		t.Fatal("three-target limit not enforced")
 	}
 	save(t, os.Getenv("SAYREL_SHOTS"), "translation-targets", tt)
-	from, _ := tt.Find("日语")
-	to, _ := tt.Find("英语")
-	tt.Press(from.X+20, from.Y+8)
-	tt.Move(from.X+20, from.Y+20)
-	tt.Move(to.X+20, to.Y+8)
-	tt.Release(to.X+20, to.Y+8)
+	// The list rows sit left of their remove buttons; the preview above
+	// shows the same names, so locate the rows by their buttons.
+	from, _ := tt.Find("移除 日语")
+	to, _ := tt.Find("移除 英语")
+	tt.Press(from.X-200, from.Y+15)
+	tt.Move(from.X-200, from.Y+27)
+	tt.Move(to.X-200, to.Y+15)
+	tt.Release(to.X-200, to.Y+15)
 	tt.Frame()
 	if a.settings.TranslationTargets[0] != "ja" {
 		t.Fatalf("drag did not reorder targets: %v", a.settings.TranslationTargets)
 	}
-	remove, _ := tt.Find("删除 德语")
+	remove, _ := tt.Find("移除 德语")
 	tt.Move(remove.X+10, remove.Y+10)
+	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	click("删除 德语")
+	click("移除 德语")
 	if slices.Contains(a.settings.TranslationTargets, "de") {
 		t.Fatal("hovered remove action did not save")
 	}
-	click("关闭语言设置")
+	click("关闭")
 	click("选择语言变体")
 	click("英语: 英语（美国）")
 	save(t, os.Getenv("SAYREL_SHOTS"), "variant-dropdown", tt)
@@ -113,6 +117,8 @@ func TestInterfaceDropdownKeyboardAndDismissal(t *testing.T) {
 	if err := tt.Click("界面语言: 简体中文（中国大陆）"); err != nil {
 		t.Fatal(err)
 	}
+	// Typeless lists the selected Chinese first, then English.
+	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()

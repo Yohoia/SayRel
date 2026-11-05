@@ -123,7 +123,7 @@ func Defaults() Settings {
 		CommandShortcut:            ShortcutBinding{Style: ShortcutStyleToggle},
 		DesktopCommandShortcut:     ShortcutBinding{Style: ShortcutStyleToggle},
 		AskAnythingShortcut:        ShortcutBinding{Accelerator: "Fn+Space", Style: ShortcutStyleToggle, Enabled: true},
-		TranslationShortcut:        ShortcutBinding{Accelerator: "Fn+Shift", Style: ShortcutStyleToggle, Enabled: true},
+		TranslationShortcut:        ShortcutBinding{Accelerator: "Fn+LeftShift", Style: ShortcutStyleToggle, Enabled: true},
 		AdditionalShortcuts:        map[string][]ShortcutBinding{},
 		TranslationTargetLanguages: []string{"en"},
 		TranslationTargetLanguage:  "en",
@@ -185,6 +185,12 @@ func MergeSettings(persisted *Settings) Settings {
 	out.DesktopCommandShortcut = normalizeBinding(out.DesktopCommandShortcut)
 	out.AskAnythingShortcut = normalizeBinding(out.AskAnythingShortcut)
 	out.TranslationShortcut = normalizeBinding(out.TranslationShortcut)
+	// The translation default was "Fn+Shift" before it matched Typeless nn
+	// (darwin translationMode "Fn+LeftShift"). Recording always produces
+	// sided names, so only the old default carries the bare "Shift".
+	if out.TranslationShortcut.Accelerator == "Fn+Shift" {
+		out.TranslationShortcut.Accelerator = "Fn+LeftShift"
+	}
 	out.AdditionalShortcuts = normalizeAdditionalShortcuts(out.AdditionalShortcuts)
 
 	targets := out.TranslationTargetLanguages
@@ -358,4 +364,83 @@ func contains(list []string, item string) bool {
 		}
 	}
 	return false
+}
+
+// ShortcutKeys mirrors SHORTCUT_KEYS from settingsControls.ts, limited to the
+// features the hub edits.
+var ShortcutKeys = []string{"shortcut", "translationShortcut", "askAnythingShortcut"}
+
+func (s *Settings) binding(key string) *ShortcutBinding {
+	switch key {
+	case "shortcut":
+		return &s.Shortcut
+	case "translationShortcut":
+		return &s.TranslationShortcut
+	case "askAnythingShortcut":
+		return &s.AskAnythingShortcut
+	case "desktopCommandShortcut":
+		return &s.DesktopCommandShortcut
+	}
+	return nil
+}
+
+// BindingsFor mirrors bindingsFor: the main binding, then the additional
+// ones, keeping only enabled bindings with an accelerator.
+func BindingsFor(s Settings, key string) []ShortcutBinding {
+	main := s.binding(key)
+	if main == nil {
+		return nil
+	}
+	var out []ShortcutBinding
+	for _, b := range append([]ShortcutBinding{*main}, s.AdditionalShortcuts[key]...) {
+		if b.Enabled && b.Accelerator != "" {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// Accelerators returns BindingsFor's accelerators.
+func Accelerators(s Settings, key string) []string {
+	var out []string
+	for _, b := range BindingsFor(s, key) {
+		out = append(out, b.Accelerator)
+	}
+	return out
+}
+
+// SetAccelerators mirrors the SayRel ShortcutEditor save: the first binding
+// becomes the main one (or the main one is disabled when none is left) and
+// the rest go to AdditionalShortcuts. A binding keeps its style when its
+// accelerator was already bound; new ones are toggle bindings.
+func (s *Settings) SetAccelerators(key string, accelerators []string) {
+	main := s.binding(key)
+	if main == nil {
+		return
+	}
+	styles := map[string]ShortcutStyle{}
+	for _, b := range BindingsFor(*s, key) {
+		styles[b.Accelerator] = b.Style
+	}
+	next := make([]ShortcutBinding, 0, len(accelerators))
+	for _, acc := range accelerators {
+		if acc == "" {
+			continue
+		}
+		style, ok := styles[acc]
+		if !ok {
+			style = ShortcutStyleToggle
+		}
+		next = append(next, ShortcutBinding{Accelerator: acc, Style: style, Enabled: true})
+	}
+	if s.AdditionalShortcuts == nil {
+		s.AdditionalShortcuts = map[string][]ShortcutBinding{}
+	}
+	if len(next) == 0 {
+		main.Enabled = false
+		s.AdditionalShortcuts[key] = []ShortcutBinding{}
+		return
+	}
+	*main = next[0]
+	s.AdditionalShortcuts[key] = next[1:]
 }

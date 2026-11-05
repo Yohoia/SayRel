@@ -102,6 +102,18 @@ type palette struct {
 
 	borderThin ui.Color
 	scrim      ui.Color
+
+	// Shortcut input So (DyuUATRn.js:1600-1660): border.alert,
+	// border.thick.{default,hover,focusTough}, shadow.focus, error.main
+	// (= error.default) and error.decorate1.tr.
+	borderAlert, borderThick, borderThickHover, borderFocusTough ui.Color
+	shadowFocus, errorMain, errorDecorateTr                      ui.Color
+
+	// Translation targets Ho/pn/Wo: accent.default, text.disable,
+	// fill.action.disable, error.decorate1.op and shadow.{secondary,
+	// tertiary,quaternary} for the dropdown paper yt.
+	accent, textDisable, fillAction, fillActionDisable, errorDecorateOp ui.Color
+	shadowSecondary, shadowTertiary, shadowQuaternary                   ui.Color
 }
 
 func paletteFor(dark bool) palette {
@@ -119,6 +131,21 @@ func paletteFor(dark bool) palette {
 			fillSelected:      ui.RGBA(119, 119, 119, 0.2),
 			borderThin:        ui.RGBA(119, 119, 119, 0.15),
 			scrim:             ui.RGBA(17, 17, 17, 0.45),
+			borderAlert:       ui.RGBA(119, 119, 119, 0.25),
+			borderThick:       ui.RGBA(242, 241, 240, 0.1),
+			borderThickHover:  ui.RGBA(242, 241, 240, 0.2),
+			borderFocusTough:  ui.RGBA(242, 241, 240, 1),
+			shadowFocus:       ui.RGBA(242, 241, 240, 0.15),
+			errorMain:         ui.RGBA(255, 82, 92, 1),
+			errorDecorateTr:   ui.RGBA(255, 37, 67, 0.2),
+			accent:            ui.RGBA(79, 123, 255, 1),
+			textDisable:       ui.RGBA(242, 241, 240, 0.35),
+			fillAction:        ui.RGBA(119, 119, 119, 0.4),
+			fillActionDisable: ui.RGBA(119, 119, 119, 0.1),
+			errorDecorateOp:   ui.RGBA(65, 0, 7, 1),
+			shadowSecondary:   ui.RGBA(17, 17, 17, 0.25),
+			shadowTertiary:    ui.RGBA(17, 17, 17, 0.2),
+			shadowQuaternary:  ui.RGBA(17, 17, 17, 0.15),
 		}
 	}
 	// Light text aL, background lL, fill cL, border uL
@@ -135,5 +162,20 @@ func paletteFor(dark bool) palette {
 		fillSelected:          ui.RGBA(119, 119, 119, 0.15),
 		borderThin:            ui.RGBA(119, 119, 119, 0.07),
 		scrim:                 ui.RGBA(17, 17, 17, 0.45),
+		borderAlert:           ui.RGBA(119, 119, 119, 0.3),
+		borderThick:           ui.RGBA(119, 119, 119, 0.15),
+		borderThickHover:      ui.RGBA(119, 119, 119, 0.3),
+		borderFocusTough:      ui.RGBA(17, 17, 17, 1),
+		shadowFocus:           ui.RGBA(17, 17, 17, 0.15),
+		errorMain:             ui.RGBA(236, 15, 56, 1),
+		errorDecorateTr:       ui.RGBA(255, 37, 67, 0.1),
+		accent:                ui.RGBA(31, 93, 242, 1),
+		textDisable:           ui.RGBA(17, 17, 17, 0.35),
+		fillAction:            ui.RGBA(119, 119, 119, 0.1),
+		fillActionDisable:     ui.RGBA(119, 119, 119, 0.05),
+		errorDecorateOp:       ui.RGBA(255, 237, 235, 1),
+		shadowSecondary:       ui.RGBA(17, 17, 17, 0.15),
+		shadowTertiary:        ui.RGBA(17, 17, 17, 0.1),
+		shadowQuaternary:      ui.RGBA(17, 17, 17, 0.05),
 	}
 }

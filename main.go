@@ -445,6 +445,7 @@ func main() {
 			DictationShortcut:     cfg.Shortcut.Accelerator,
 			TranslationShortcut:   cfg.TranslationShortcut.Accelerator,
 			AskAnythingShortcut:   cfg.AskAnythingShortcut.Accelerator,
+			ShortcutBindings:      hubShortcutBindings(cfg),
 			MicDevice:             cfg.MicDevice,
 			MicDevices:            micDevices,
 			MicDefaultLabel:       micDefaultLabel,
@@ -495,9 +496,9 @@ func main() {
 		hubApp.SetOnChange(func(v hub.SettingsView) error {
 			next := settingsStore.Get()
 			next.AppearancePreference = settings.ColorMode(v.Appearance)
-			next.Shortcut.Accelerator = v.DictationShortcut
-			next.TranslationShortcut.Accelerator = v.TranslationShortcut
-			next.AskAnythingShortcut.Accelerator = v.AskAnythingShortcut
+			for hubKey, key := range hubShortcutKeys {
+				next.SetAccelerators(key, v.ShortcutBindings[hubKey])
+			}
 			next.Language = v.Language
 			target := next.TranslationTargetLanguage
 			if !slices.Equal(next.TranslationTargetLanguages, v.TranslationTargets) {
@@ -578,6 +579,7 @@ func main() {
 			return nil
 		})
 		hubApp.SetMicLevelFn(native.AudioLevel)
+		hubApp.SetOnRefreshMicDevices(func() { hubApp.SetMicDevices(loadMicDevices()) })
 
 		// Typeless hub window: 1080×750 (hub.WindowSize). Its minimum is the
 		// 210 sidebar plus the 540 main pane, by the same window height ratio.
@@ -600,7 +602,10 @@ func main() {
 			Content:              ui.View(hubApp.View),
 		})
 		hubApp.SetWindow(hubWin)
+		// yo leaves editing on page-event--hub--window-blurred/closed.
+		hubWin.OnBlur(func() { mygo.RunOnMain(hubApp.CancelShortcutCapture) })
 		hubWin.OnClose(func(e *mygo.CloseEvent) {
+			hubApp.CancelShortcutCapture()
 			if appQuitting.Load() {
 				return
 			}
@@ -745,10 +750,13 @@ func main() {
 		ignored := false
 		unsub := native.KeyboardOnKey(func(e native.KeyEvent) {
 			if e.Capture {
-				if e.Pressed && e.Combination != "" {
-					native.SetShortcutCaptureEnabled(false)
-					mygo.RunOnMain(func() { hubApp.SetCapturedShortcut(e.Combination) })
+				// The helper reports the held set on every press and once
+				// more when the first key lifts; yo commits on that release.
+				combination := e.Combination
+				if !e.Pressed {
+					combination = ""
 				}
+				mygo.RunOnMain(func() { hubApp.SetShortcutPressing(combination) })
 				return
 			}
 			if !e.Pressed {
@@ -931,23 +939,35 @@ func buildTrayMenu(app *hub.App) *mygo.Menu {
 // the original pressed combination even if its binding was edited meanwhile.
 func resolveShortcut(s settings.Settings, combination string) (recording.Mode, settings.ShortcutBinding, bool) {
 	for _, entry := range []struct {
-		binding settings.ShortcutBinding
-		mode    recording.Mode
+		key  string
+		mode recording.Mode
 	}{
-		{s.Shortcut, recording.ModeVoiceTranscript}, {s.TranslationShortcut, recording.ModeTranslation}, {s.AskAnythingShortcut, recording.ModeAskAnything},
+		{"shortcut", recording.ModeVoiceTranscript}, {"translationShortcut", recording.ModeTranslation}, {"askAnythingShortcut", recording.ModeAskAnything},
 	} {
-		if entry.binding.Enabled && entry.binding.Accelerator == combination {
-			return entry.mode, entry.binding, true
+		for _, binding := range settings.BindingsFor(s, entry.key) {
+			if binding.Accelerator == combination {
+				return entry.mode, binding, true
+			}
 		}
 	}
 	return "", settings.ShortcutBinding{}, false
 }
+
+// hubShortcutKeys maps the hub's feature keys to the settings fields.
+var hubShortcutKeys = map[string]string{"dictate": "shortcut", "translate": "translationShortcut", "ask": "askAnythingShortcut"}
+
+func hubShortcutBindings(s settings.Settings) map[string][]string {
+	out := make(map[string][]string, len(hubShortcutKeys))
+	for hubKey, key := range hubShortcutKeys {
+		out[hubKey] = settings.Accelerators(s, key)
+	}
+	return out
+}
+
 func shortcutTargets(s settings.Settings) []string {
 	values := []string{"Escape"}
-	for _, binding := range []settings.ShortcutBinding{s.Shortcut, s.TranslationShortcut, s.AskAnythingShortcut} {
-		if binding.Enabled && binding.Accelerator != "" {
-			values = append(values, binding.Accelerator)
-		}
+	for _, key := range settings.ShortcutKeys {
+		values = append(values, settings.Accelerators(s, key)...)
 	}
 	return values
 }

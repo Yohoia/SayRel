@@ -13,18 +13,25 @@ func TestShortcutBindingsFollowSavedSettings(t *testing.T) {
 	for _, tc := range []struct {
 		key  string
 		mode recording.Mode
-	}{{"Fn", recording.ModeVoiceTranscript}, {"Fn+Shift", recording.ModeTranslation}, {"Fn+Space", recording.ModeAskAnything}} {
+	}{{"Fn", recording.ModeVoiceTranscript}, {"Fn+LeftShift", recording.ModeTranslation}, {"Fn+Space", recording.ModeAskAnything}} {
 		mode, _, ok := resolveShortcut(s, tc.key)
 		if !ok || mode != tc.mode {
 			t.Fatal(tc.key, mode, ok)
 		}
 	}
 	s.TranslationShortcut.Accelerator = "Cmd+Shift+T"
-	if _, _, ok := resolveShortcut(s, "Fn+Shift"); ok {
+	if _, _, ok := resolveShortcut(s, "Fn+LeftShift"); ok {
 		t.Fatal("stale binding")
 	}
 	if !slices.Contains(shortcutTargets(s), "Cmd+Shift+T") {
 		t.Fatal("native shortcut targets not updated")
+	}
+	s.SetAccelerators("shortcut", []string{"Fn", "RightAlt"})
+	if mode, _, ok := resolveShortcut(s, "RightAlt"); !ok || mode != recording.ModeVoiceTranscript {
+		t.Fatal("additional binding not resolved", mode, ok)
+	}
+	if !slices.Contains(shortcutTargets(s), "RightAlt") {
+		t.Fatal("additional binding not registered natively")
 	}
 	s.AskAnythingShortcut.Enabled = false
 	if _, _, ok := resolveShortcut(s, "Fn+Space"); ok {
