@@ -30,8 +30,9 @@ type ActivityStatistics struct {
 	ActiveDays, CurrentStreak, LongestStreak int
 }
 type HomeStatistics struct {
-	Usage    UsageStatistics
-	Activity ActivityStatistics
+	Usage         UsageStatistics
+	Activity      ActivityStatistics
+	LocalActivity ActivityStatistics
 }
 
 func (s *Store) HomeStatistics(ctx context.Context) (HomeStatistics, error) {
@@ -48,6 +49,7 @@ func (s *Store) homeStatisticsAt(ctx context.Context, now time.Time) (HomeStatis
 	}
 	out := HomeStatistics{}
 	counts := map[string]int{}
+	localCounts := map[string]int{}
 	timedWords, typingMs := 0, 0.0
 	for _, row := range rows.Values {
 		if err := ctx.Err(); err != nil {
@@ -69,6 +71,7 @@ func (s *Store) homeStatisticsAt(ctx context.Context, now time.Time) (HomeStatis
 		}
 		// Typeless WP/GP renders UTC calendar dates, regardless of OS zone.
 		counts[at.UTC().Format(time.DateOnly)]++
+		localCounts[at.In(now.Location()).Format(time.DateOnly)]++
 		mode := cellStr(row[2])
 		if mode == "ask_anything" || mode == "voice_command" {
 			continue
@@ -95,6 +98,7 @@ func (s *Store) homeStatisticsAt(ctx context.Context, now time.Time) (HomeStatis
 	}
 	out.Usage.SavedTimeMs = max(0, typingMs-out.Usage.DurationMs)
 	out.Activity = buildActivityStatistics(counts, now)
+	out.LocalActivity = buildActivityStatistics(localCounts, time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, time.UTC))
 	return out, nil
 }
 

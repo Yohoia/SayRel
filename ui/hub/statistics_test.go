@@ -37,32 +37,32 @@ func TestStatisticsFormattingMatchesTypeless(t *testing.T) {
 	}
 }
 
-func TestHeatmapCalendarAndSourceVariants(t *testing.T) {
-	a := history.ActivityStatistics{Today: "2026-11-05", Days: []history.ActivityDay{{Date: "2026-10-29", Count: 1}, {Date: "2026-10-30", Count: 2}, {Date: "2026-10-31", Count: 3}, {Date: "2026-11-01", Count: 6}, {Date: "2026-11-02", Count: 10}, {Date: "2026-11-05", Count: 4}}}
-	cells := heatmapCells(a, 34)
-	if len(cells) != 238 {
-		t.Fatal("initial calendar is not 34 weeks")
+func TestSayrelActivityCalendarAndNavigation(t *testing.T) {
+	activity := history.ActivityStatistics{Today: "2026-11-05", Days: []history.ActivityDay{{Date: "2026-10-29", Count: 1}, {Date: "2026-10-31", Count: 3}, {Date: "2026-11-01", Count: 6}, {Date: "2026-11-02", Count: 10}, {Date: "2026-11-05", Count: 4}, {Date: "2026-11-06", Count: 50}}}
+	cells := sayrelActivityCells(activity)
+	if len(cells) != 182 || cells[0].key != "2026-05-10" || cells[181].key != "2026-11-07" {
+		t.Fatalf("wrong SayRel 26-week range: %+v..%+v", cells[0], cells[181])
 	}
-	first, _ := time.Parse(time.DateOnly, cells[0].key)
-	last, _ := time.Parse(time.DateOnly, cells[len(cells)-1].key)
-	if first.Weekday() != time.Sunday || last.Weekday() != time.Saturday || last.Format(time.DateOnly) != "2026-11-07" {
-		t.Fatalf("calendar range=%v..%v", first, last)
-	}
-	want := map[string]heatmapCell{"2026-10-28": {variant: "noData"}, "2026-10-29": {level: 1}, "2026-10-30": {level: 1}, "2026-10-31": {level: 2}, "2026-11-01": {level: 3}, "2026-11-02": {level: 4}, "2026-11-03": {level: 0}, "2026-11-05": {variant: "blank"}, "2026-11-06": {variant: "blank"}}
+	want := map[string]heatmapCell{"2026-05-10": {}, "2026-10-29": {level: 1}, "2026-10-31": {level: 2}, "2026-11-01": {level: 3}, "2026-11-02": {level: 4}, "2026-11-05": {level: 2}, "2026-11-06": {variant: "future"}}
 	for _, cell := range cells {
 		if expected, ok := want[cell.key]; ok {
-			if cell.variant != expected.variant || cell.level != expected.level {
-				t.Errorf("cell %s=%+v want %+v", cell.key, cell, expected)
+			if cell.level != expected.level || cell.variant != expected.variant {
+				t.Errorf("%s=%+v want %+v", cell.key, cell, expected)
 			}
 			delete(want, cell.key)
 		}
 	}
-	if len(want) != 0 {
-		t.Fatal("calendar omitted expected days")
+	if len(want) > 0 {
+		t.Fatalf("missing dates: %v", want)
 	}
-	more := heatmapCells(a, 38)
-	if len(more) != len(cells)+28 || more[28].key != cells[0].key || more[len(more)-1].key != cells[len(cells)-1].key {
-		t.Fatal("earlier page shifted existing dates")
+	for _, tt := range []struct {
+		index int
+		key   ui.Key
+		want  int
+	}{{179, ui.KeyRight, -1}, {179, ui.KeyLeft, 172}, {175, ui.KeyUp, -1}, {179, ui.KeyDown, -1}, {25, ui.KeyHome, 4}, {11, ui.KeyEnd, 179}, {12, ui.KeyEnd, 173}} {
+		if got := sayrelFocusIndex(tt.index, tt.key, cells); got != tt.want {
+			t.Errorf("focus(%d,%v)=%d want %d", tt.index, tt.key, got, tt.want)
+		}
 	}
 }
 
@@ -107,24 +107,9 @@ func TestInsightsNavigationAndScreenshots(t *testing.T) {
 			mode = "dark"
 		}
 		save(t, os.Getenv("SAYREL_SHOTS"), "insights-"+mode, tt)
-		for i := 0; i < 6; i++ {
-			if err := tt.Click("更早的活动"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Advance(350 * time.Millisecond)
+		if tt.HasText("更早的活动") || tt.HasText("较近的活动") {
+			t.Fatal("SayRel calendar must show a fixed 26-week range")
 		}
-		if a.statistics.heatmapWeeks <= 34 || a.statistics.heatmapOffset <= 0 {
-			t.Fatal("earlier navigation failed to load four-week blocks")
-		}
-		before := a.statistics.heatmapOffset
-		if err := tt.Click("较近的活动"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Advance(350 * time.Millisecond)
-		if a.statistics.heatmapOffset >= before {
-			t.Fatal("later navigation did not move toward today")
-		}
-		save(t, os.Getenv("SAYREL_SHOTS"), "insights-earlier-"+mode, tt)
 		tt.SetSize(750, 520)
 		tt.Frame()
 		tt.Advance(time.Second)
@@ -196,7 +181,7 @@ func TestHomeStatisticsRefreshFailureAndEmptyTransition(t *testing.T) {
 	tt := ui.NewTester(a.View, 1080, 750)
 	tt.SetLocale("zh-CN")
 	waitStatistics(t, a, tt)
-	if a.statistics.hadActivity || tt.HasText("洞察") || !tt.HasText("热力图") || a.statistics.heatmapWeeks != 34 {
+	if a.statistics.hadActivity || tt.HasText("洞察") || !tt.HasText("活跃天数") {
 		t.Fatal("empty history replaced first-use home")
 	}
 	duration := 1000.0
@@ -225,7 +210,7 @@ func TestHomeStatisticsRefreshFailureAndEmptyTransition(t *testing.T) {
 	s.Clear(context.Background())
 	a.RefreshHistory()
 	waitStatistics(t, a, tt)
-	if a.statistics.hadActivity || tt.HasText("洞察") || !tt.HasText("热力图") || a.statistics.heatmapWeeks != 34 {
+	if a.statistics.hadActivity || tt.HasText("洞察") || !tt.HasText("活跃天数") {
 		t.Fatal("cleared history retained fabricated activity")
 	}
 }
@@ -240,4 +225,45 @@ func TestStatisticsIgnoreStaleResults(t *testing.T) {
 	if a.statistics.value == nil || a.statistics.value.Usage.Words != 7 {
 		t.Fatal("late request replaced newer statistics")
 	}
+}
+
+func TestSayrelActivityDayDetailsAndKeyboard(t *testing.T) {
+	a := insightsFixture()
+	activity := history.ActivityStatistics{Today: "2026-11-05", ActiveDays: 1, CurrentStreak: 1, LongestStreak: 1, Days: []history.ActivityDay{{Date: "2026-11-05", Count: 4}}}
+	a.statistics.value.LocalActivity = activity
+	a.statistics.hadActivity = false // Exercise the transplanted home region.
+	tt := ui.NewTester(a.View, 1080, 750)
+	tt.SetLocale("zh-CN")
+	tt.Advance(time.Second)
+	today := activityDayDescription("zh-CN", "2026-11-05", 4)
+	r, ok := tt.Find(today)
+	if !ok {
+		t.Fatal("today's recording cell missing")
+	}
+	pixel := tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))
+	expected := sayrelActivityColorForTest(2)
+	if pixel.R != expected.R || pixel.G != expected.G || pixel.B != expected.B {
+		t.Fatalf("today is not colored: %v want %v", pixel, expected)
+	}
+	if err := tt.Click(today); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	previous := activityDayDescription("zh-CN", "2026-10-29", 0)
+	if !tt.Focused(previous) || !tt.HasText(previous) {
+		t.Fatal("left arrow did not select previous week and update caption")
+	}
+	tt.Key(0, ui.KeyEnd)
+	tt.Frame()
+	if !tt.Focused(today) {
+		t.Fatal("End did not return to latest nonfuture Thursday")
+	}
+	tt.Move(20, 20)
+	tt.Frame()
+	save(t, os.Getenv("SAYREL_SHOTS"), "home-sayrel-today", tt)
+}
+
+func sayrelActivityColorForTest(level int) ui.Color {
+	return ui.RGBA(52, 107, 255, 1).Alpha([]float32{.04, .12, .30, .55, 1}[level]).Over(paletteFor(false).backgroundTopLayer)
 }

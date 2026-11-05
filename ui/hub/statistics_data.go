@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yohoia/mygo-sayrel/internal/history"
 )
 
@@ -19,15 +20,14 @@ type statisticsResult struct {
 	err        error
 }
 type statisticsState struct {
-	value         *history.HomeStatistics
-	error         string
-	hadActivity   bool
-	loading       bool
-	generation    int
-	cancel        context.CancelFunc
-	results       chan statisticsResult
-	heatmapWeeks  int
-	heatmapOffset float32
+	value       *history.HomeStatistics
+	error       string
+	hadActivity bool
+	loading     bool
+	generation  int
+	cancel      context.CancelFunc
+	results     chan statisticsResult
+	sayrelDays  [182]ui.Ref
 }
 
 func (a *App) refreshStatistics() {
@@ -82,10 +82,6 @@ func (a *App) collectStatistics() {
 			a.statistics.value = &result.value
 			a.statistics.error = ""
 			a.statistics.hadActivity = result.value.Activity.ActiveDays > 0
-			if !a.statistics.hadActivity {
-				a.statistics.heatmapWeeks = 0
-				a.statistics.heatmapOffset = 0
-			}
 		default:
 			return
 		}
@@ -142,58 +138,6 @@ type heatmapCell struct {
 	key     string
 	level   int
 	variant string
-}
-
-// Typeless WP/GP: 34 weeks initially, Sunday-first, today/future blank,
-// pre-history dates hatched. SayRel activity.ts supplies local count levels
-// because Typeless's server-generated percentile levels are unavailable.
-func heatmapCells(activity history.ActivityStatistics, weeks int) []heatmapCell {
-	if weeks <= 0 {
-		weeks = 34
-	}
-	today, err := time.Parse(time.DateOnly, activity.Today)
-	if err != nil {
-		today = time.Now().UTC().Truncate(24 * time.Hour)
-	}
-	end := today.AddDate(0, 0, 6-int(today.Weekday()))
-	start := end.AddDate(0, 0, -weeks*7+1)
-	counts := map[string]int{}
-	first := ""
-	for _, day := range activity.Days {
-		if day.Count > 0 && day.Date < activity.Today {
-			counts[day.Date] += day.Count
-			if first == "" || day.Date < first {
-				first = day.Date
-			}
-		}
-	}
-	cells := make([]heatmapCell, weeks*7)
-	for i := range cells {
-		key := start.AddDate(0, 0, i).Format(time.DateOnly)
-		cell := heatmapCell{key: key}
-		switch {
-		case key >= activity.Today:
-			cell.variant = "blank"
-		case first == "" || key < first:
-			cell.variant = "noData"
-		default:
-			n := counts[key]
-			switch {
-			case n == 0:
-				cell.level = 0
-			case n < 3:
-				cell.level = 1
-			case n < 6:
-				cell.level = 2
-			case n < 10:
-				cell.level = 3
-			default:
-				cell.level = 4
-			}
-		}
-		cells[i] = cell
-	}
-	return cells
 }
 
 func statisticDayLabel(locale, key string) string {

@@ -1,4 +1,8 @@
 {
+  "录音活动": "Recording activity",
+  "首次录音将开启你的使用记录。": "Your first recording starts the pattern.",
+  "加载中…": "Loading…",
+  "无法加载活动。": "Could not load activity.",
   "热力图": "Activity heatmap",
   "在您的Mac Dock中显示SayRel以便快速访问。": "Display SayRel in your Mac dock for quick access.",
   "文本润色": "Refinement",

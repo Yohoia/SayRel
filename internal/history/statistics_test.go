@@ -129,3 +129,20 @@ func TestActivityStreakCalendarBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalActivityUsesSayrelLocalDate(t *testing.T) {
+	s := openTestStore(t)
+	zone := time.FixedZone("UTC+8", 8*3600)
+	now := time.Date(2026, 11, 6, 1, 0, 0, 0, zone)
+	seedStatisticsRow(t, s, "today", StatusCompleted, "voice_transcript", "hi", "2026-11-05T16:15:00Z", `{"asr":{"kind":"final"}}`, 1000)
+	stats, err := s.homeStatisticsAt(context.Background(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.LocalActivity.Today != "2026-11-06" || len(stats.LocalActivity.Days) != 1 || stats.LocalActivity.Days[0].Date != "2026-11-06" || stats.LocalActivity.CurrentStreak != 1 {
+		t.Fatalf("local activity: %+v", stats.LocalActivity)
+	}
+	if stats.Activity.Today != "2026-11-05" || stats.Activity.Days[0].Date != "2026-11-05" {
+		t.Fatalf("UTC compatibility aggregate changed: %+v", stats.Activity)
+	}
+}
