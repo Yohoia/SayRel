@@ -37,32 +37,36 @@ func TestStatisticsFormattingMatchesTypeless(t *testing.T) {
 	}
 }
 
-func TestSayrelActivityCalendarAndNavigation(t *testing.T) {
-	activity := history.ActivityStatistics{Today: "2026-11-05", Days: []history.ActivityDay{{Date: "2026-10-29", Count: 1}, {Date: "2026-10-31", Count: 3}, {Date: "2026-11-01", Count: 6}, {Date: "2026-11-02", Count: 10}, {Date: "2026-11-05", Count: 4}, {Date: "2026-11-06", Count: 50}}}
-	cells := sayrelActivityCells(activity)
-	if len(cells) != 182 || cells[0].key != "2026-05-10" || cells[181].key != "2026-11-07" {
-		t.Fatalf("wrong SayRel 26-week range: %+v..%+v", cells[0], cells[181])
+func TestHeatmapCalendarAndSourceVariants(t *testing.T) {
+	a := history.ActivityStatistics{Today: "2026-11-05", Days: []history.ActivityDay{{Date: "2026-10-29", Count: 1}, {Date: "2026-10-30", Count: 2}, {Date: "2026-10-31", Count: 3}, {Date: "2026-11-01", Count: 6}, {Date: "2026-11-02", Count: 10}, {Date: "2026-11-05", Count: 4}}}
+	start, end := heatmapWindow(a.Today)
+	cells := heatmapCells(a, start, end)
+	if len(cells) != 34*7 || start != "2026-03-15" || end != "2026-11-07" {
+		t.Fatalf("Typeless window is 34 weeks ending Saturday: %s..%s (%d)", start, end, len(cells))
 	}
-	want := map[string]heatmapCell{"2026-05-10": {}, "2026-10-29": {level: 1}, "2026-10-31": {level: 2}, "2026-11-01": {level: 3}, "2026-11-02": {level: 4}, "2026-11-05": {level: 2}, "2026-11-06": {variant: "future"}}
+	want := map[string]heatmapCell{"2026-10-28": {variant: "noData"}, "2026-10-29": {level: 1}, "2026-10-30": {level: 1}, "2026-10-31": {level: 2}, "2026-11-01": {level: 3}, "2026-11-02": {level: 4}, "2026-11-03": {level: 0}, "2026-11-05": {variant: "blank"}, "2026-11-06": {variant: "blank"}}
 	for _, cell := range cells {
 		if expected, ok := want[cell.key]; ok {
-			if cell.level != expected.level || cell.variant != expected.variant {
-				t.Errorf("%s=%+v want %+v", cell.key, cell, expected)
+			if cell.variant != expected.variant || cell.level != expected.level {
+				t.Errorf("cell %s=%+v want %+v", cell.key, cell, expected)
 			}
 			delete(want, cell.key)
 		}
 	}
-	if len(want) > 0 {
-		t.Fatalf("missing dates: %v", want)
+	if len(want) != 0 {
+		t.Fatalf("calendar omitted %v", want)
 	}
-	for _, tt := range []struct {
-		index int
-		key   ui.Key
-		want  int
-	}{{179, ui.KeyRight, -1}, {179, ui.KeyLeft, 172}, {175, ui.KeyUp, -1}, {179, ui.KeyDown, -1}, {25, ui.KeyHome, 4}, {11, ui.KeyEnd, 179}, {12, ui.KeyEnd, 173}} {
-		if got := sayrelFocusIndex(tt.index, tt.key, cells); got != tt.want {
-			t.Errorf("focus(%d,%v)=%d want %d", tt.index, tt.key, got, tt.want)
-		}
+	earlier := heatmapEarlier(start)
+	more := heatmapCells(a, earlier, end)
+	if earlier != "2026-02-15" || len(more) != len(cells)+28 || more[28].key != cells[0].key {
+		t.Fatalf("earlier page must prepend four weeks: %s %d", earlier, len(more))
+	}
+	months := heatmapMonths(cells)
+	if len(months) == 0 || months[0].month != 3 || months[0].column != 2 {
+		t.Fatalf("first month label = %+v, want April", months)
+	}
+	if heatmapHasMoreBefore(a, start) || !heatmapHasMoreBefore(a, "2026-11-01") {
+		t.Fatal("has_more_before must follow history older than the loaded start")
 	}
 }
 
@@ -94,49 +98,74 @@ func TestInsightsNavigationAndScreenshots(t *testing.T) {
 		tt.SetLocale("zh-CN")
 		tt.SetDark(dark)
 		tt.Advance(time.Second)
-		for _, label := range []string{"洞察", "口述字数", "总口述时间", "节省时间", "平均口述速度", "活跃天数", "当前连续天数", "最长连续天数", "口述", "翻译", "问任何问题"} {
+		// One home layout: shortcuts and heatmap left, usage stats right.
+		for _, label := range []string{"说话，不要打字", "活跃天数", "当前连续天数", "最长连续天数", "口述", "翻译", "问任何问题", "12.3K", "1", "小时", "14", "分钟", "167", "每分钟字数"} {
 			if !tt.HasText(label) {
-				t.Errorf("insights missing %q", label)
+				t.Errorf("home missing %q", label)
 			}
 		}
-		if tt.HasText("将口述的想法转化为精致、格式良好的邮件，听起来像你。") {
-			t.Fatal("returning-user layout still shows new-user grid")
+		for _, label := range []string{"洞察", "个性化", "查看报告", "热门使用案例", "Gmail"} {
+			if tt.HasText(label) {
+				t.Errorf("home must not show %q", label)
+			}
 		}
 		mode := "light"
 		if dark {
 			mode = "dark"
 		}
 		save(t, os.Getenv("SAYREL_SHOTS"), "insights-"+mode, tt)
-		if tt.HasText("更早的活动") || tt.HasText("较近的活动") {
-			t.Fatal("SayRel calendar must show a fixed 26-week range")
+		for i := 0; i < 6; i++ {
+			if err := tt.Click("更早的活动"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(350 * time.Millisecond)
 		}
+		if a.statistics.heatmap.start >= "2026-03-15" || a.statistics.heatmap.offset <= 0 {
+			t.Fatalf("earlier navigation did not load four-week blocks: %+v", a.statistics.heatmap.start)
+		}
+		before := a.statistics.heatmap.offset
+		if err := tt.Click("较近的活动"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(350 * time.Millisecond)
+		if a.statistics.heatmap.offset >= before {
+			t.Fatal("later navigation did not move toward today")
+		}
+		save(t, os.Getenv("SAYREL_SHOTS"), "insights-earlier-"+mode, tt)
 		tt.SetSize(750, 520)
 		tt.Frame()
 		tt.Advance(time.Second)
-		if footer, ok := tt.Find("版本 v0.1.0"); !ok || footer.X >= sidebarWidth || footer.Y < 400 || footer.Y+footer.H > 520 {
+		if footer, ok := tt.Find("v0.1.0"); !ok || footer.X >= sidebarWidth || footer.Y < 400 || footer.Y+footer.H > 520 {
 			t.Fatalf("narrow-window footer must stay in bottom-left sidebar: %+v", footer)
 		}
 		save(t, os.Getenv("SAYREL_SHOTS"), "insights-small-"+mode, tt)
 		tt.SetSize(1080, 750)
 		tt.SetLocale("en")
 		tt.Advance(time.Second)
-		if !tt.HasText("Insights") || !tt.HasText("Active days") || !tt.HasText("words") {
+		if !tt.HasText("Active days") || !tt.HasText("words") || !tt.HasText("WPM") {
 			t.Fatal("English statistics not localized")
 		}
 		save(t, os.Getenv("SAYREL_SHOTS"), "insights-en-"+mode, tt)
-		footer, _ := tt.Find("Version v0.1.0")
+		footer, _ := tt.Find("v0.1.0")
 		tt.Scroll(500, 500, 0, 1000)
 		tt.Advance(time.Second)
-		after, _ := tt.Find("Version v0.1.0")
+		after, _ := tt.Find("v0.1.0")
 		if footer != after {
 			t.Fatal("statistics scrolling moved fixed footer")
 		}
-		if err := tt.Click("View report"); err != nil {
+		// Personalization left the home page; Settings still has it.
+		a.OpenMenu(MenuSettings)
+		tt.Frame()
+		if err := tt.Click("Personalization"); err != nil {
 			t.Fatal(err)
 		}
+		tt.Frame()
 		if !a.modalOpen || a.menu != MenuPersonal {
-			t.Fatal("personal report does not open existing page")
+			t.Fatal("Settings must keep the personalization page")
 		}
+		a.closeModal()
+		a.modalOpen = false
+		tt.SetLocale("zh-CN")
 	}
 }
 
@@ -181,8 +210,8 @@ func TestHomeStatisticsRefreshFailureAndEmptyTransition(t *testing.T) {
 	tt := ui.NewTester(a.View, 1080, 750)
 	tt.SetLocale("zh-CN")
 	waitStatistics(t, a, tt)
-	if a.statistics.hadActivity || tt.HasText("洞察") || !tt.HasText("活跃天数") {
-		t.Fatal("empty history replaced first-use home")
+	if a.statistics.hadActivity || !tt.HasText("活跃天数") || !tt.HasText("--") {
+		t.Fatal("empty history must keep the heatmap and empty stats")
 	}
 	duration := 1000.0
 	if err := s.Upsert(context.Background(), history.UpsertInput{ID: "new", Status: history.Str(history.StatusCompleted), RefinedText: history.Str("hello world"), Duration: &duration}); err != nil {
@@ -190,8 +219,8 @@ func TestHomeStatisticsRefreshFailureAndEmptyTransition(t *testing.T) {
 	}
 	a.RefreshHistory()
 	waitStatistics(t, a, tt)
-	if !a.statistics.hadActivity || a.statistics.value.Usage.Words != 2 || !tt.HasText("洞察") {
-		t.Fatal("new completed dictation did not update home")
+	if !a.statistics.hadActivity || a.statistics.value.Usage.Words != 2 || !tt.HasText("2") || tt.HasText("洞察") {
+		t.Fatal("new completed dictation did not update the same home")
 	}
 	lib.fail = true
 	a.RefreshHistory()
@@ -210,7 +239,7 @@ func TestHomeStatisticsRefreshFailureAndEmptyTransition(t *testing.T) {
 	s.Clear(context.Background())
 	a.RefreshHistory()
 	waitStatistics(t, a, tt)
-	if a.statistics.hadActivity || tt.HasText("洞察") || !tt.HasText("活跃天数") {
+	if a.statistics.hadActivity || a.statistics.value.Usage.Words != 0 || !tt.HasText("活跃天数") {
 		t.Fatal("cleared history retained fabricated activity")
 	}
 }
@@ -227,38 +256,49 @@ func TestStatisticsIgnoreStaleResults(t *testing.T) {
 	}
 }
 
-func TestSayrelActivityDayDetailsAndKeyboard(t *testing.T) {
-	a := insightsFixture()
-	activity := history.ActivityStatistics{Today: "2026-11-05", ActiveDays: 1, CurrentStreak: 1, LongestStreak: 1, Days: []history.ActivityDay{{Date: "2026-11-05", Count: 4}}}
-	a.statistics.value.LocalActivity = activity
-	a.statistics.hadActivity = false // Exercise the transplanted home region.
+func TestHeatmapWeekdaysAlignAndPagingSurvivesRefresh(t *testing.T) {
+	a := NewApp()
+	a.SetSettings(SettingsView{DictationShortcut: "Fn"})
+	a.statistics.value = &history.HomeStatistics{Activity: history.ActivityStatistics{Today: "2026-11-05"}}
 	tt := ui.NewTester(a.View, 1080, 750)
 	tt.SetLocale("zh-CN")
-	tt.Advance(time.Second)
-	today := activityDayDescription("zh-CN", "2026-11-05", 4)
-	r, ok := tt.Find(today)
-	if !ok {
-		t.Fatal("today's recording cell missing")
+	tt.Advance(2 * time.Second)
+	sunday, ok := tt.Find(statisticDayLabel("zh-CN", "2026-11-01") + "\n暂无数据")
+	monday, _ := tt.Find(statisticDayLabel("zh-CN", "2026-11-02") + "\n暂无数据")
+	s, _ := tt.Find("S")
+	m, _ := tt.Find("M")
+	if !ok || s.Y != sunday.Y || m.Y != monday.Y {
+		t.Fatalf("weekday labels must line up with their rows: S %v / Sun %v, M %v / Mon %v", s.Y, sunday.Y, m.Y, monday.Y)
 	}
-	pixel := tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2))
-	if pixel.B <= pixel.R || pixel.B <= pixel.G || pixel.R >= 230 {
-		t.Fatalf("today is not colored with Typeless blue token: %v", pixel)
-	}
-	if err := tt.Click(today); err != nil {
+	if err := tt.Click("更早的活动"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Key(0, ui.KeyLeft)
-	tt.Frame()
-	previous := activityDayDescription("zh-CN", "2026-10-29", 0)
-	if !tt.Focused(previous) || !tt.HasText(previous) {
-		t.Fatal("left arrow did not select previous week and update caption")
+	tt.Advance(time.Second)
+	if a.statistics.heatmap.offset != heatmapPage {
+		t.Fatalf("earlier did not page: %v", a.statistics.heatmap.offset)
 	}
-	tt.Key(0, ui.KeyEnd)
+	// A background refresh (as on Show or a Dock reopen) is in flight and
+	// then returns the same empty history: the page and the arrows stay.
+	a.statistics.loading = true
 	tt.Frame()
-	if !tt.Focused(today) {
-		t.Fatal("End did not return to latest nonfuture Thursday")
+	if err := tt.Click("更早的活动"); err != nil {
+		t.Fatal(err)
 	}
-	tt.Move(20, 20)
+	tt.Advance(time.Second)
+	if a.statistics.heatmap.offset != 2*heatmapPage {
+		t.Fatalf("arrows must stay usable during a refresh: %v", a.statistics.heatmap.offset)
+	}
+	a.statistics.results = make(chan statisticsResult, 1)
+	a.statistics.results <- statisticsResult{generation: a.statistics.generation, value: history.HomeStatistics{Activity: history.ActivityStatistics{Today: "2026-11-05"}}}
 	tt.Frame()
-	save(t, os.Getenv("SAYREL_SHOTS"), "home-sayrel-today", tt)
+	if a.statistics.heatmap.offset != 2*heatmapPage {
+		t.Fatalf("a refresh with no history reset the page: %v", a.statistics.heatmap.offset)
+	}
+	if err := tt.Click("较近的活动"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if a.statistics.heatmap.offset != heatmapPage {
+		t.Fatalf("later did not page back: %v", a.statistics.heatmap.offset)
+	}
 }

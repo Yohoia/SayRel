@@ -30,8 +30,13 @@ import (
 	"github.com/yohoia/mygo-sayrel/ui/hub"
 )
 
-//go:embed resources/tray.png
+// The Figma 36px wrapper keeps its 32px logo at 16pt in mygo's 18pt tray slot.
+//
+//go:embed resources/tray-mygo@2x.png
 var trayIcon []byte
+
+//go:embed resources/icon.png
+var dockIcon []byte
 
 // nativeInsertBackend adapts the native input helpers plus the mygo clipboard
 // to the insertion.Backend interface used by internal/insertion.
@@ -354,9 +359,13 @@ func main() {
 	}
 
 	mygo.App.WhenReady(func() {
+		if err := mygo.App.Dock.SetIcon(dockIcon); err != nil {
+			log.Println("dock icon:", err)
+		}
 		tray, err := mygo.NewTray(mygo.TrayOptions{
-			Icon:    trayIcon,
-			ToolTip: "SayRel",
+			Icon:           trayIcon,
+			IconIsTemplate: true,
+			ToolTip:        "SayRel",
 		})
 		if err != nil {
 			log.Println("tray:", err)
@@ -467,16 +476,6 @@ func main() {
 			PlaySoundOnRecord:     cfg.PlaySoundOnRecord,
 			ShowInDock:            cfg.ShowInDock,
 			HistoryRetentionDays:  cfg.HistoryRetentionDays,
-		})
-		hubApp.SetOnOpenUseCase(func(name, url, application string) {
-			if application != "" {
-				if native.LaunchApplicationByName(application) == 0 {
-					return
-				}
-			}
-			if err := mygo.Shell.OpenExternal(url); err != nil {
-				log.Printf("open use case %s: %v", name, err)
-			}
 		})
 		hubApp.SetOnPickDictionaryCSV(func() (string, []byte, error) {
 			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "导入 CSV", Filters: []mygo.FileFilter{{Name: "CSV", Extensions: []string{"csv"}}}})
@@ -613,6 +612,9 @@ func main() {
 			hubApp.Hide()
 		})
 		mygo.App.OnSecondInstance(func([]string, string) { hubApp.Show() })
+		// Typeless main N_: activating the Dock icon brings back the hub.
+		// Other visible windows (including the floating panel) must not block it.
+		mygo.App.OnActivate(func(bool) { hubApp.Show() })
 		tray.SetMenu(buildTrayMenu(hubApp))
 		// SAYREL_SHOW_HUB opens the hub at launch, for screenshot comparison
 		// with Typeless without driving the tray icon.
@@ -906,32 +908,21 @@ func loadMicDevices() ([]hub.MicDevice, string) {
 	return out, defaultLabel
 }
 
-// buildTrayMenu mirrors the original SayRel tray menu: navigation shortcuts,
-// settings, about, check for updates and quit.
+// buildTrayMenu keeps the four entries requested for the menu bar.
 func buildTrayMenu(app *hub.App) *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
-		{ID: "home", Label: "返回主页面", Click: func(*mygo.MenuItem, *mygo.Window) {
+		{ID: "home", Label: "打开 SayRel", Click: func(*mygo.MenuItem, *mygo.Window) {
 			app.SetRoute(hub.RouteHome)
 			app.Show()
 		}},
-		mygo.Separator(),
-		{ID: "about", Label: "关于 SayRel", Click: func(*mygo.MenuItem, *mygo.Window) {
-			mygo.App.ShowAboutPanel(mygo.AboutPanelOptions{
-				ApplicationName:    mygo.App.Name(),
-				ApplicationVersion: mygo.App.Version(),
-				Version:            mygo.App.Version(),
-			})
-		}},
-		{ID: "update", Label: "检查更新…", Click: func(*mygo.MenuItem, *mygo.Window) {
+		{ID: "update", Label: "检查更新", Click: func(*mygo.MenuItem, *mygo.Window) {
 			updater.CheckForUpdates()
 		}},
-		mygo.Separator(),
-		{ID: "settings", Label: "设置…", Accelerator: "Cmd+,", Click: func(*mygo.MenuItem, *mygo.Window) {
+		{ID: "settings", Label: "设置", Accelerator: "Cmd+,", Click: func(*mygo.MenuItem, *mygo.Window) {
 			app.OpenMenu(hub.MenuSettings)
 			app.Show()
 		}},
-		mygo.Separator(),
-		{Role: mygo.RoleQuit},
+		{ID: "quit", Label: "退出 SayRel", Role: mygo.RoleQuit},
 	})
 }
 

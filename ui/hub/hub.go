@@ -105,7 +105,6 @@ type App struct {
 	onStartShortcutCapture  func()
 	onCancelShortcutCapture func()
 	onMicTestToggle         func(enable bool, device string) error
-	onOpenUseCase           func(name, url, application string)
 	onCheckUpdates          func()
 	micLevelFn              func() float32
 	shortcut                shortcutEditor
@@ -252,10 +251,6 @@ func (a *App) SetMicDevices(devices []MicDevice, defaultLabel string) {
 	a.savedSettings.MicDevices = append([]MicDevice(nil), devices...)
 	a.savedSettings.MicDefaultLabel = defaultLabel
 }
-
-// SetOnOpenUseCase opens a home-page use case: main.go prefers launching the
-// named application and falls back to the URL.
-func (a *App) SetOnOpenUseCase(fn func(name, url, application string)) { a.onOpenUseCase = fn }
 
 // SetVersion supplies the app version shown in the home-page footer.
 func (a *App) SetVersion(version string) { a.version = version }

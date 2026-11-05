@@ -2,6 +2,7 @@ package hub
 
 import (
 	"github.com/egoist/mygo/ui"
+	"math"
 )
 
 // D51/T51 and k51: compact 24/32 headers, 24px gap, plain settings rows.
@@ -113,4 +114,22 @@ func (a *App) featureTour(c *ui.Context, p palette) {
 			}
 		})
 	})
+}
+
+// drawPersonalPlaceholder is the 14-slice empty personalization chart (HP).
+func drawPersonalPlaceholder(painter *ui.Painter, r ui.Rect, p palette) {
+	cx, cy := r.X+r.W/2, r.Y+r.H/2
+	radius := min(r.W, r.H) / 2 / 1.05
+	for i := 0; i < 14; i++ {
+		start := math.Pi + float64(i)*2*math.Pi/14
+		end := start + 2*math.Pi/14 - .5*math.Pi/180
+		var path ui.Path
+		path.MoveTo(cx, cy)
+		for step := 0; step <= 20; step++ {
+			angle := start + (end-start)*float64(step)/20
+			path.LineTo(cx+radius*float32(math.Cos(angle)), cy+radius*float32(math.Sin(angle)))
+		}
+		path.Close()
+		painter.FillPath(&path, p.fillContainerThin)
+	}
 }

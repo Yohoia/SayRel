@@ -1,6 +1,9 @@
 package hub
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/yohoia/mygo-sayrel/ui/brand"
+)
 
 // View renders the window like Typeless wy1 (DgIickWL.mjs:174385): a
 // title-bar drag strip across the top, the sidebar drawer, and the main
@@ -46,7 +49,7 @@ func (a *App) sidebar(c *ui.Context, p palette) {
 			// Logo row: pl 8, pt 8, pb 16, gap 8, holding a 24px-tall
 			// logo (logoSize 109 at the 110×24 viewBox).
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(8, 0, 16, 8).Height(8 + 24 + 16).Children(func() {
-				hubText(c, "SayRel").Font("Prompt").FontWeight(600).FontSize(22).FixedLineHeight(24).TextColor(p.textPrimary)
+				brand.Sidebar(c)
 			})
 			ui.Column(c).Gap(navListGap).Children(func() {
 				a.navItem(c, p, RouteHome, "首页", referenceIcons["home"])
@@ -84,16 +87,12 @@ func (a *App) navItem(c *ui.Context, p palette, route Route, label string, icon 
 	}
 }
 
-// bottomMenu keeps Typeless df1 settings/help buttons and places the
-// version/update controls on their left, as requested for this local edition.
+// bottomMenu places the version, update icon and settings on one line.
 func (a *App) bottomMenu(c *ui.Context, p palette) {
 	ui.Box(c).Height(1).Background(p.borderThin).Margin(2, 0)
-	ui.Row(c).AlignItems(ui.End).Gap(8).Children(func() {
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 		a.versionFooter(c, p)
-		ui.Row(c).Shrink(0).Children(func() {
-			a.iconButton(c, p, "settings", "设置", referenceIcons["settings"], func() { a.OpenMenu(MenuSettings) })
-			a.iconButton(c, p, "help", "探索功能、帮助中心和版本说明", referenceIcons["help"], func() { a.OpenMenu(MenuHelp) })
-		})
+		a.iconButton(c, p, "settings", "设置", referenceIcons["settings"], func() { a.OpenMenu(MenuSettings) })
 	})
 }
 
@@ -155,14 +154,18 @@ func (a *App) homePage(c *ui.Context, p palette) {
 // versionFooter retains Jj1 typography and action in the fixed sidebar footer.
 // Its placement follows the user's override, rather than the home stats rail.
 func (a *App) versionFooter(c *ui.Context, p palette) {
-	ui.Column(c).Grow(1).AlignItems(ui.Start).Gap(4).Children(func() {
-		hubText(c, localized(c, "版本")+" v"+a.version).FontSize(12).FixedLineHeight(18).FontWeight(400).
+	ui.Row(c).Grow(1).AlignItems(ui.Center).Gap(4).Children(func() {
+		hubText(c, "v"+a.version).FontSize(12).FixedLineHeight(18).FontWeight(400).MaxLines(1).
 			TextColor(p.textTertiary)
-		button := ui.ButtonBase(c.Key("sidebar-check-updates")).Padding(0).
-			Background(ui.RGBA(0, 0, 0, 0)).Label(localized(c, "检查更新"))
+		button := ui.ButtonBase(c.Key("icon-check-updates")).Size(12, 18).Padding(0).Center().
+			Label(localized(c, "检查更新")).Tooltip(localized(c, "检查更新"))
+		color := p.textTertiary
+		if button.Hovered() {
+			color = p.textSecondary
+		}
 		button.Children(func() {
-			hubText(c, "检查更新").FontSize(12).FixedLineHeight(18).FontWeight(400).Underline().
-				TextColor(p.textTertiary)
+			// Match the 18px text line and its optical center at this font size.
+			ui.Icon(c, referenceIcons["shortcut-reset"]).Size(12, 12).Translate(0, .5).TextColor(color)
 		})
 		if button.Clicked() && a.onCheckUpdates != nil {
 			a.onCheckUpdates()

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/yohoia/mygo-sayrel/internal/history"
 )
 
@@ -27,7 +26,7 @@ type statisticsState struct {
 	generation  int
 	cancel      context.CancelFunc
 	results     chan statisticsResult
-	sayrelDays  [182]ui.Ref
+	heatmap     heatmapState
 }
 
 func (a *App) refreshStatistics() {
@@ -81,7 +80,13 @@ func (a *App) collectStatistics() {
 			}
 			a.statistics.value = &result.value
 			a.statistics.error = ""
+			had := a.statistics.hadActivity
 			a.statistics.hadActivity = result.value.Activity.ActiveDays > 0
+			// Keep the page across refreshes (Show, Dock reopen, route
+			// changes); start over only when the history was cleared.
+			if had && !a.statistics.hadActivity {
+				a.statistics.heatmap.reset()
+			}
 		default:
 			return
 		}
@@ -132,12 +137,6 @@ func durationStatistic(ms float64) []statisticPart {
 		raw = raw[:i] + "," + raw[i:]
 	}
 	return []statisticPart{{raw, "小时"}}
-}
-
-type heatmapCell struct {
-	key     string
-	level   int
-	variant string
 }
 
 func statisticDayLabel(locale, key string) string {

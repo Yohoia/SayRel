@@ -6,12 +6,14 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yohoia/mygo-sayrel/internal/history"
 )
 
-// Home page v2 (gy1 in Typeless DgIickWL.mjs). It shows the "Speak, don't
-// type" title, the three shortcut rows and the usage-stats rail. The user
-// requested an always-visible heatmap in place of the new-user use-case grid;
-// local activity still selects Typeless's existing returning-user insights.
+// Home page v2 (gy1/ey1 in Typeless DgIickWL.mjs). The local edition shows
+// one layout whatever the history: the "Speak, don't type" title, the three
+// shortcut rows and the Typeless insights heatmap on the left, and the
+// usage-stats rail on the right. Use cases and personalization are left out
+// (Settings keeps personalization).
 
 type shortcutCard struct {
 	label       string
@@ -27,32 +29,6 @@ func boolOpacity(value bool) float32 {
 		return 1
 	}
 	return 0
-}
-
-type useCase struct {
-	name        string
-	description string
-	url         string
-	application string
-	iconKey     string
-}
-
-var homeUseCases = []useCase{
-	{"Gmail", "将口述的想法转化为精致、格式良好的邮件，听起来像你。", "https://mail.google.com/", "", "gmail"},
-	{"Slack", "分享清晰的团队更新，不打断你的思路。", "https://app.slack.com/", "Slack", "slack"},
-	{"ChatGPT", "说出你的提示，快速获得更好的答案。", "https://chat.openai.com/", "ChatGPT", "chatgpt"},
-	{"Google Docs", "将口述的想法转化为清晰、结构化的写作。", "https://docs.google.com/", "", "googleDocs"},
-	{"WhatsApp", "将快速的想法转化为自然的消息，听起来像你。", "https://web.whatsapp.com/", "WhatsApp", "whatsapp"},
-	{"Claude", "头脑风暴并完善复杂的想法，无需打字。", "https://claude.ai/", "Claude", "claude"},
-	{"Notion", "捕捉想法并将其组织成清晰的笔记。", "https://www.notion.so/", "Notion", "notion"},
-	{"Line", "将快速的想法转化为更丰富、随时可发送的消息。", "https://line.me/", "LINE", "line"},
-	{"Gemini", "通过说话进行头脑风暴、提问并获得答案。", "https://gemini.google.com/", "Gemini", "gemini"},
-}
-
-type statItem struct {
-	icon  string
-	label string
-	value string
 }
 
 type homeBanner struct {
@@ -117,21 +93,15 @@ func (a *App) homePageV2(c *ui.Context, p palette) {
 				Padding(12).Margin(0, 0, 24, 0).Gap(24).Radius(20).
 				Draw(func(painter *ui.Painter, r ui.Rect) { drawHomeDots(painter, r, dark) }).
 				Children(func() {
-					if a.statistics.hadActivity {
-						a.homeInsights(c, p, leftWidth-24)
-					} else {
-						a.homeShortcuts(c, p, leftWidth-24)
-						a.homeHeatmapSection(c, p, leftWidth-24)
-					}
+					// Local edition: one home whatever the history, with no
+					// use cases or personalization (Settings keeps that).
+					a.homeShortcuts(c, p, leftWidth-24)
+					a.homeActivityPanel(c, p, leftWidth-24)
 				})
 			ui.Box(c).Width(columnGap).Shrink(0)
 			ui.Column(c).Width(statsRailWidth).Shrink(0).
 				Padding(12, 0, 0, 0).Gap(24).Children(func() {
-				if a.statistics.hadActivity {
-					a.homeInsightsSidebar(c, p)
-				} else {
-					a.homeStatsRail(c, p)
-				}
+				a.homeStatsRail(c, p)
 			})
 		})
 	})
@@ -221,83 +191,66 @@ func (a *App) homeShortcutRow(c *ui.Context, p palette, sc shortcutCard, last bo
 // homeKeyLabel shows a key as the settings caps do (Fs).
 func homeKeyLabel(key string) string { return shortcutKeyLabel(key) }
 
-func (a *App) homeUseCasesGrid(c *ui.Context, p palette) {
-	ui.Column(c).Gap(12).Children(func() {
-		hubText(c, "热门使用案例").FontSize(16).FixedLineHeight(20).FontWeight(600).TextColor(p.textPrimary)
-		ui.Grid(c).Columns(3).Gap(12).Children(func() {
-			for _, uc := range homeUseCases {
-				a.useCaseCard(c, p, uc)
-			}
-		})
-		a.viewAllUseCases(c, p)
-	})
-}
-
-func (a *App) useCaseCard(c *ui.Context, p palette, uc useCase) {
-	card := ui.ButtonBase(c.Key("use-" + uc.name)).Column().Radius(20).Padding(16).Gap(8).
-		MinHeight(160).AlignItems(ui.Stretch).Justify(ui.Start).Clip().Label(localized(c, uc.name))
-	hovered := card.Hovered() || card.Focused()
-	background := p.backgroundTopLayer
-	if hovered {
-		background = p.fillHover.Over(background)
-	}
-	card.Background(card.AnimateColor("background", background, homeHoverAnimation))
-	card.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Start).Justify(ui.SpaceBetween).Children(func() {
-			if uc.iconKey == "chatgpt" {
-				ui.Icon(c, chatGPTIcon).Size(32, 32).TextColor(p.textPrimary)
-			} else if src := useCaseIcons[uc.iconKey]; src != nil {
-				ui.Image(c, src).Size(32, 32).Fit(ui.Contain)
-			}
-			arrow := ui.Box(c).Width(32).Height(32).MinWidth(32).Radius(999).Center().
-				Background(p.fillHover)
-			arrow.Opacity(card.AnimateTo("arrow", boolOpacity(hovered), homeHoverAnimation))
-			arrow.Children(func() {
-				ui.Icon(c, referenceIcons["arrow"]).Size(16, 16).TextColor(p.textPrimary)
-			})
-		})
-		hubText(c, uc.name).FontSize(14).FixedLineHeight(16).FontWeight(600).TextColor(p.textPrimary).MaxLines(1)
-		hubText(c, uc.description).FontSize(12).FixedLineHeight(18).FontWeight(400).TextColor(p.textSecondary).Wrap()
-	})
-	if card.Clicked() && a.onOpenUseCase != nil {
-		a.onOpenUseCase(uc.name, uc.url, uc.application)
-	}
-}
-
-func (a *App) viewAllUseCases(c *ui.Context, p palette) {
-	ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-		button := ui.ButtonBase(c.Key("home-use-cases-view-all")).
-			MinHeight(viewAllButtonHeight).Radius(999).Padding(6, 12).Gap(6).AlignItems(ui.Center).
-			Background(p.backgroundTopLayer).Label(localized(c, "查看全部"))
-		if button.Hovered() {
-			button.Background(p.fillHover)
-		}
-		button.Children(func() {
-			hubText(c, "查看全部").FontSize(14).FixedLineHeight(16).FontWeight(400).TextColor(p.textPrimary)
-			ui.Icon(c, referenceIcons["arrow"]).Size(14, 14).TextColor(p.textPrimary)
-		})
-		if button.Clicked() {
-			c.OpenURL("https://typeless.com/use-cases")
-		}
-	})
-}
-
+// homeStatsRail is ly1 (DgIickWL.mjs:173903): four ze rows on
+// fill.container.thin, radius 20, padding 8, each a 16px icon and iy1's
+// 16/20 weight 700 value with a 12/20 weight 510 unit, "--" until loaded.
+// The local edition leaves out the personalization row.
 func (a *App) homeStatsRail(c *ui.Context, p palette) {
-	items := []statItem{
-		{"clock", "总口述时间", "--"},
-		{"mic", "口述字数", "--"},
-		{"bolt", "平均口述速度", "--"},
-		{"hourglass", "节省时间", "--"},
-		{"personal", "个性化", "--"},
+	u := history.UsageStatistics{}
+	missing := a.statistics.value == nil
+	if !missing {
+		u = a.statistics.value.Usage
 	}
-	ui.Column(c).FillWidth().Padding(statsRailPad).Radius(20).
-		Background(p.fillContainerThin).Children(func() {
-		for _, it := range items {
-			row := ui.Row(c).Padding(8).Gap(8).AlignItems(ui.Center)
-			row.Tooltip(localized(c, it.label))
+	rows := []struct {
+		key, icon, label string
+		target           float64
+		kind             string
+	}{
+		{"duration", "clock", "总口述时间", u.DurationMs, "duration"},
+		{"words", "mic", "口述字数", float64(u.Words), "words"},
+		{"speed", "bolt", "平均口述速度", float64(valueOrZero(u.WordsPerMinute)), "speed"},
+		{"saved", "hourglass", "节省时间", u.SavedTimeMs, "duration"},
+	}
+	ui.Column(c).FillWidth().Padding(statsRailPad).Radius(20).Background(p.fillContainerThin).Children(func() {
+		for _, r := range rows {
+			row := ui.Row(c.Key("rail-" + r.key)).FillWidth().Padding(8).Gap(8).AlignItems(ui.Center).Tooltip(localized(c, r.label))
+			value := float64(row.AnimateTo("value", float32(r.target), statisticAnimation))
+			var parts []statisticPart
+			switch r.kind {
+			case "duration":
+				parts = durationStatistic(value)
+			case "words":
+				parts = []statisticPart{{compactStatistic(value), "字"}}
+			case "speed":
+				parts = []statisticPart{{compactStatistic(value), "每分钟字数"}}
+			}
+			// Speed wraps its unit below the value (unitPlacement
+			// wrapBelowValue), so its row aligns to the top.
+			wrap := r.kind == "speed"
+			if wrap {
+				row.AlignItems(ui.Start)
+			}
+			isDefault := missing || r.kind == "speed" && u.WordsPerMinute == nil
+			color := p.textPrimary
+			if isDefault {
+				color = p.textTertiary
+				parts = []statisticPart{{"--", ""}}
+			}
 			row.Children(func() {
-				ui.Icon(c, homeStatIcons[it.icon]).Size(16, 16).TextColor(p.textPrimary)
-				hubText(c, it.value).FontSize(16).FixedLineHeight(20).FontWeight(700).TextColor(p.textTertiary)
+				icon := ui.Icon(c, homeStatIcons[r.icon]).Size(16, 16).Shrink(0).TextColor(p.textPrimary)
+				if wrap {
+					icon.Margin(2, 0, 0, 0)
+				}
+				ui.Row(c).Grow(1).Basis(0).MinWidth(0).Wrap().Gap(4).AlignItems(ui.End).Children(func() {
+					for _, part := range parts {
+						ui.Row(c).Gap(4).AlignItems(ui.End).Children(func() {
+							ui.Text(c, part.value).Shrink(0).FontSize(16).FixedLineHeight(20).FontWeight(700).TextColor(color)
+							if part.unit != "" {
+								hubText(c, part.unit).FontSize(12).FixedLineHeight(20).FontWeight(510).TextColor(color).SingleLine()
+							}
+						})
+					}
+				})
 			})
 		}
 	})

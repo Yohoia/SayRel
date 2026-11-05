@@ -5,6 +5,7 @@
   "version": "0.1.0",
   "out": "build",
   "macos": {
+    "icon": "resources/icon.icns",
     "minimumSystemVersion": "13.0",
     "infoPlist": {
       "NSMicrophoneUsageDescription": "SayRel uses the microphone to transcribe what you say."

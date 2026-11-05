@@ -46,6 +46,19 @@ func init() {
                     hub.Show()
                     answer.Show()
                 }
+                if os.Getenv("SAYREL_CHECK_ACTIVATION") != "" {
+                    app := objc.ID(objc.GetClass("NSApplication")).Send(objc.RegisterName("sharedApplication"))
+                    delegate := app.Send(objc.RegisterName("delegate"))
+                    for _, visible := range []bool{false, true} {
+                        hub.Hide()
+                        // The same native delegate method macOS calls for a Dock click.
+                        objc.Send[bool](delegate, objc.RegisterName("applicationShouldHandleReopen:hasVisibleWindows:"), app, visible)
+                        if !hub.IsVisible() {
+                            panic(fmt.Sprintf("activation-test: Dock reopen (visible=%v) did not show the hub", visible))
+                        }
+                    }
+                    log.Println("[activation-test] Dock reopen showed the hub")
+                }
                 log.Println("[quit-test] requesting quit")
                 mygo.App.Quit()
             })
@@ -59,6 +72,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", help="Read app source files from this Git ref")
     parser.add_argument("--check-overlays", action="store_true", help="Also reject native title bars on floating panels")
+    parser.add_argument("--check-activation", action="store_true", help="Also check Dock reopen with hidden windows and a visible answer card")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="sayrel-quit-") as directory:
         temp = Path(directory)
@@ -67,6 +81,7 @@ def main():
             source = (subprocess.check_output(["git", "show", f"{args.ref}:{name}"], cwd=ROOT).decode()
                       if args.ref else (ROOT / name).read_text())
             if name == "main.go":
+                source = source.replace('import (', 'import (\n"github.com/ebitengine/purego/objc"', 1)
                 source = source.replace('mygo.App.SetName("SayRel")',
                                         'mygo.App.SetName("SayRel Quit Test")', 1) + PROBE
             target = temp / name
@@ -77,6 +92,10 @@ def main():
         binary = temp / "quit-test"
         env = dict(os.environ, GOCACHE="/private/tmp/mygo-sayrel-gocache")
         env.pop("SAYREL_SHOW_HUB", None)
+        if args.check_activation:
+            env["SAYREL_CHECK_ACTIVATION"] = "1"
+        else:
+            env.pop("SAYREL_CHECK_ACTIVATION", None)
         if args.check_overlays:
             env["SAYREL_CHECK_OVERLAYS"] = "1"
         else:
@@ -99,6 +118,10 @@ def main():
             if result.returncode or "[quit-test] cleanup reached" not in result.stderr:
                 print(result.stderr)
                 raise SystemExit(f"FAIL {scenario}: exit={result.returncode}, cleanup not confirmed")
+            if args.check_activation and "[activation-test]" not in result.stderr:
+                raise SystemExit(f"FAIL {scenario}: Dock reopen not confirmed")
+            if args.check_activation:
+                print(f"PASS {scenario}: Dock reopen showed the hub", flush=True)
             print(f"PASS {scenario}: process exited and cleanup ran", flush=True)
 
 

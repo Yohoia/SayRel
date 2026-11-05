@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
+	"github.com/yohoia/mygo-sayrel/ui/brand"
 )
 
 type AnswerPayload struct{ UserPrompt, SelectedText, Answer string }
@@ -85,10 +86,7 @@ func (a *AnswerView) cardSurface(c *ui.Context, p palette, maxHeight float32, me
 	}
 	card.Children(func() {
 		ui.Row(c).Height(20).Shrink(0).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Gap(5).Children(func() {
-				ui.Icon(c, answerMark).Size(16, 16).TextColor(p.textPrimary)
-				hubText(c, "SayRel").Font("Prompt").FontSize(16).FixedLineHeight(20).FontWeight(600).TextColor(p.textPrimary)
-			})
+			ui.Row(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() { brand.Answer(c) })
 			if compactIcon(c, p, "answer-close", "关闭答案", "close").Size(24, 24).Tooltip(localized(c, "关闭 · Esc")).Clicked() && a.close != nil {
 				a.close()
 			}
@@ -185,7 +183,7 @@ func (a *AnswerView) cardSurface(c *ui.Context, p palette, maxHeight float32, me
 	return card
 }
 
-// Original SVG paths from BKM3Eizp.js (K/re) and CoYl-_RP.js (h_).
+// Original SVG paths from BKM3Eizp.js (K/re).
 //
 //go:embed assets/answer-copy.svg
 var answerCopySVG []byte
@@ -193,11 +191,8 @@ var answerCopySVG []byte
 //go:embed assets/answer-sparkle.svg
 var answerSparkleSVG []byte
 
-//go:embed assets/typeless-mark.svg
-var answerMarkSVG []byte
 var answerCopyIcon = ui.MustParseSVG(answerCopySVG)
 var answerSparkle = ui.MustParseSVG(answerSparkleSVG)
-var answerMark = ui.MustParseSVG(answerMarkSVG)
 
 func answerCopy(c *ui.Context, p palette, key, label string, copied bool) ui.Element {
 	b := ui.ButtonBase(c.Key(key)).Size(22, 22).Radius(4).Center().Label(localized(c, label)).Tooltip(localized(c, label))

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yohoia/mygo-sayrel/ui/brand"
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
 )
@@ -204,13 +205,7 @@ func shortcutCaps(c *ui.Context, shortcut string) {
 	})
 }
 
-// Original h_ normal mark from CoYl-_RP.js.
-//
-//go:embed typeless-mark.svg
-var markSVG []byte
-var markIcon = ui.MustParseSVG(markSVG)
-
-func floatingLogo(c *ui.Context) { ui.Icon(c, markIcon).Size(16, 16).TextColor(longPressForeground) }
+func floatingLogo(c *ui.Context) { brand.Symbol(c) }
 
 func LanguageLabel(locale, code string) string {
 	lang := "en"
