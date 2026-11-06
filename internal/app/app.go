@@ -358,6 +358,17 @@ func initializeApplication(icons Icons) {
 		if controller != nil {
 			controller.finish()
 		}
+	}, OnNoSpeech: func(id string) {
+		// Serialize with shortcut handling, which runs on the UI thread.
+		mygo.RunOnMain(func() {
+			if controller != nil {
+				controller.noSpeech(id)
+			}
+		})
+	}, OnNoSpeechRecorded: func(string) {
+		if hubApp != nil {
+			mygo.RunOnMain(hubApp.RefreshHistory)
+		}
 	}})
 	if historyStore != nil {
 		hubApp.SetHistoryActions(hub.HistoryActions{
@@ -386,7 +397,25 @@ func initializeApplication(icons Icons) {
 		providers: func(service floating.IssueService) {
 			mygo.RunOnMain(func() { hubApp.OpenProviders(string(service)); hubApp.Show() })
 		},
-		microphone: func() { mygo.RunOnMain(hubApp.OpenMicrophoneSettings) },
+		// ho(): permission:request microphone asks for access and opens
+		// System Settings > Microphone when it is not granted.
+		microphone: func() {
+			go func() {
+				if native.AudioRequestPermission() == 1 {
+					return
+				}
+				if err := mygo.Shell.OpenExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"); err != nil {
+					log.Println("open microphone settings:", err)
+				}
+			}()
+		},
+		// ho() Get help: page:open-url In + Us.
+		microphoneHelp: func() {
+			if err := mygo.Shell.OpenExternal("https://www.typeless.com/help/troubleshooting/microphone-unavailable"); err != nil {
+				log.Println("open microphone help:", err)
+			}
+		},
+		settings: func() { mygo.RunOnMain(func() { hubApp.OpenMenu(hub.MenuSettings); hubApp.Show() }) },
 	})
 	floatUI.setLiveTranscript(cfg.ShowLiveTranscript)
 	controller.floatUI = floatUI
@@ -607,6 +636,7 @@ func initializeApplication(icons Icons) {
 		activeSessionID = machine.State().Context.SessionID
 		if binding.Style == settings.ShortcutStyleHold {
 			controller.stopLongPress()
+			machine.EnterPushToTalk()
 		}
 	}
 	// The original renderer/hotkeys.ts serializes releases and hold timers

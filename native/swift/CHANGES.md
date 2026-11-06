@@ -65,3 +65,11 @@ the upstream files here for easy diffing.
   adapts Typeless's `input_capabilities.is_editable` for reply/replace routing;
   an AX text-field role alone is insufficient because it also covers read-only
   fields. Existing paste, clipboard restoration and verification are unchanged.
+
+## 2026-11-06 — microphone diagnosis
+
+- `AudioHelper.swift`: new `audioDiagnosePermission` ports Typeless
+  `permission:diagnose-microphone` (restricted → 2, denied/not determined → 1,
+  otherwise 0). The floating alert uses it to choose between the
+  "Microphone unavailable" and "Microphone permission required" variants.
+  `audioPermissionStatus` is unchanged.

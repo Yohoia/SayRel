@@ -146,3 +146,40 @@ func savedRetryContext(raw string, config Config) *providers.ContextSnapshot {
 	}
 	return saved
 }
+
+// RecordNoSpeech ports Typeless's RECORD.STOP targetState "error" branch for
+// RECOVERABLE_NO_SPEECH_DETECTED: the recording_active placeholder row ends
+// with status error and its duration, and the captured audio is saved. The
+// local history/audio switches gate it exactly like Process, and Typeless's
+// "error" status is stored as this port's failed status.
+func (c *Controller) RecordNoSpeech(ctx context.Context, session *recording.Session, input recording.Input) error {
+	config := c.currentConfig()
+	if snap, ok := input.Config.(Config); ok {
+		config = snap
+	}
+	if session.Practice != nil || !config.HistoryEnabled || c.history == nil {
+		return nil
+	}
+	mode := string(input.Mode)
+	duration := float64(input.DurationMs)
+	if err := c.history.Upsert(ctx, history.UpsertInput{
+		ID:       session.ID,
+		Status:   history.Str(history.StatusFailed),
+		Mode:     &mode,
+		Duration: &duration,
+	}); err != nil {
+		return err
+	}
+	if !config.SaveAudio || len(input.PCM) == 0 || c.audio == nil {
+		return nil
+	}
+	ogg, err := audio.EncodeOpus(input.PCM, sampleRate, 1, 32000)
+	if err != nil {
+		return err
+	}
+	file, err := c.audio.WriteAudio(session.ID, ogg)
+	if err != nil {
+		return err
+	}
+	return c.history.Upsert(ctx, history.UpsertInput{ID: session.ID, AudioLocalPath: &file})
+}

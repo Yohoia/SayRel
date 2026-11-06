@@ -1,12 +1,14 @@
 package floating
 
 import (
+	_ "embed"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yohoia/mygo-sayrel/ui/brand"
 )
 
 var reTranscriptNewline = regexp.MustCompile(`\s*\n\s*`)
@@ -243,13 +245,20 @@ func normalizeTranscript(s string) string {
 	return reTranscriptNewline.ReplaceAllString(s, " ")
 }
 
-// floatingAlert mirrors src/renderer/floating-bar/FloatingAlert.tsx and its
-// styles: a paper card above the capsule with an info glyph, a centered
-// title, the issue description, optional retained/action-error lines and the
-// primary + Close actions. It renders the exact copy for every issue kind.
+// floatingAlert renders a Typeless alert (Wi in BHIm7wKJ.mjs): max width
+// 360, padding 16 with a description (8 without), 8px gaps, rgba(29,26,26)
+// paper, 1px rgba(119,119,119,.3) border and the two shadows. The title row
+// centers the Qt type icon (20x20, font-size 16) and the 14/20 #fff title;
+// the closable close icon sits at its right. The description is #C9C9C9
+// 12/16, centered and clamped to 5 lines; the footer adds an 8px spacer and
+// one xe/na button.
 func (b *Bar) floatingAlert(c *ui.Context) {
 	content := AlertContent(*b.Issue)
-	card := ui.Column(c).Margin(0, 0, 14, 0).MaxWidth(360).Padding(16).Radius(8).
+	padding := float32(8)
+	if content.Description != "" {
+		padding = 16
+	}
+	card := ui.Column(c).Margin(0, 0, 14, 0).MaxWidth(360).Padding(padding).Radius(8).Gap(8).
 		Border(1, alertBorder).Background(alertBackground).
 		Shadow(0, 25, 30, 0, ui.RGBA(0, 0, 0, 0.25)).
 		Shadow(0, 0, 20, 0, ui.RGBA(0, 0, 0, 0.15))
@@ -258,25 +267,28 @@ func (b *Bar) floatingAlert(c *ui.Context) {
 			Enter: &ui.Motion{Y: 5, Opacity: 0, Scale: 0.98}})
 	card.Children(func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-			alertInfoIcon(c)
-			ui.Text(c, fl(c, content.Title)).Grow(1).FontSize(14).FontWeight(500).
-				LineHeight(1.43).TextColor(alertTitle).TextAlign(ui.Center)
-			b.alertCloseButton(c)
+			ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Start).Justify(ui.Center).Children(func() {
+				alertTypeIcon(c, content.Type)
+				ui.Text(c, fl(c, content.Title)).FontSize(14).FontWeight(500).
+					FixedLineHeight(20).TextColor(alertTitle).Wrap()
+			})
+			if content.Closable {
+				b.alertCloseButton(c)
+			}
 		})
-		ui.Text(c, fl(c, content.Description)).Padding(8, 0, 0, 0).FontSize(12).LineHeight(1.333).
-			TextColor(alertDescription).TextAlign(ui.Center)
-		if b.Issue.Kind == IssueProcessing && b.Issue.CanRetry {
-			ui.Text(c, fl(c, RetainedText)).Padding(8, 0, 0, 0).FontSize(12).LineHeight(1.333).
-				TextColor(alertDescription).TextAlign(ui.Center)
+		if content.Description != "" {
+			ui.Text(c, fl(c, content.Description)).FillWidth().FontSize(12).FixedLineHeight(16).
+				TextColor(alertDescription).TextAlign(ui.Center).MaxLines(5).Wrap()
 		}
-		if b.ActionError != "" {
-			ui.Text(c, b.ActionError).Padding(8, 0, 0, 0).FontSize(12).LineHeight(1.333).
-				TextColor(alertTitle).TextAlign(ui.Center)
+		if content.Action != "" {
+			ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(8, 0, 0, 0).Children(func() {
+				if content.BrandFooter {
+					b.alertBrandFooter(c, content.Action)
+				} else {
+					b.alertPillButton(c, content.Action, 0)
+				}
+			})
 		}
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Justify(ui.Center).Padding(16, 0, 0, 0).Children(func() {
-			b.alertActionButton(c, primaryActionLabel(b.ActionBusy, content.Action), true)
-			b.alertActionButton(c, CloseText, false)
-		})
 	})
 	if rect := card.Bounds(); rect.W > 0 && rect.H > 0 {
 		b.setAlertRect(rect)
@@ -287,15 +299,71 @@ func (b *Bar) floatingAlert(c *ui.Context) {
 	}
 }
 
-// alertInfoIcon draws the original 20x20 info glyph (circle r7.5, stem and
-// dot).
-func alertInfoIcon(c *ui.Context) {
-	ui.Box(c).Size(20, 20).Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Stroke(ui.Rect{X: r.X + 2.5, Y: r.Y + 2.5, W: 15, H: 15}, infoIcon, 7.5, 1.5)
-		drawLine(p, r.X+10, r.Y+5.5, r.X+10, r.Y+10.5, 1.8, infoIcon)
-		drawLine(p, r.X+10, r.Y+13.5, r.X+10, r.Y+14, 1.8, infoIcon)
+// alertTypeIcon is Qt[type] in a 20x20 box at font-size 16.
+func alertTypeIcon(c *ui.Context, kind AlertType) {
+	glyph, color := alertErrorGlyph, errorIcon
+	switch kind {
+	case AlertInfo:
+		glyph, color = alertInfoGlyph, infoIcon
+	case AlertWarning:
+		glyph, color = alertWarningGlyph, warningIcon
+	}
+	ui.Box(c).Size(20, 20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Icon(c, glyph).Size(16, 16).TextColor(color)
 	})
 }
+
+// alertBrandFooter is DOsqn1Op.js na(): a full-width row with the xe button
+// capped at 180px and the 56.9px #AFAFAF lockup absolutely at right 8,
+// bottom 0.
+func (b *Bar) alertBrandFooter(c *ui.Context, label string) {
+	ui.Row(c).FillWidth().AlignItems(ui.End).Justify(ui.Center).Children(func() {
+		b.alertPillButton(c, label, 180)
+		ui.Box(c).Absolute().Right(8).Bottom(0).Children(func() {
+			brand.FloatingAlert(c)
+		})
+	})
+}
+
+// alertPillButton is DOsqn1Op.js xe without type "primary": a 999px pill,
+// min-height 32, padding 6/12, rgba(119,119,119,.4) with .5 hover and .3
+// active, and a #fff 12/16 label. maxWidth 0 means unconstrained.
+func (b *Bar) alertPillButton(c *ui.Context, label string, maxWidth float32) {
+	btn := ui.ButtonBase(c).AlignItems(ui.Center).Justify(ui.Center).MinHeight(32).
+		Padding(6, 12).Radius(999)
+	if maxWidth > 0 {
+		btn.MaxWidth(maxWidth)
+	}
+	face := ui.RGBA(119, 119, 119, 0.40)
+	if btn.Pressed() {
+		face = ui.RGBA(119, 119, 119, 0.30)
+	} else if btn.Hovered() {
+		face = ui.RGBA(119, 119, 119, 0.50)
+	}
+	btn.Background(face)
+	btn.Children(func() {
+		ui.Text(c, fl(c, label)).FontSize(12).FixedLineHeight(16).TextColor(alertTitle).
+			TextAlign(ui.Center).Wrap()
+	})
+	if btn.Clicked() && b.onAction != nil {
+		b.onAction()
+	}
+}
+
+// Qt icons in BHIm7wKJ.mjs: error is its inline 14x14 path, info and warning
+// are the D03Xuq2V.js yn / Cn MUI paths, all copied from the original.
+var (
+	//go:embed alert-error.svg
+	alertErrorSVG []byte
+	//go:embed alert-info.svg
+	alertInfoSVG []byte
+	//go:embed alert-warning.svg
+	alertWarningSVG []byte
+
+	alertErrorGlyph   = ui.MustParseSVG(alertErrorSVG)
+	alertInfoGlyph    = ui.MustParseSVG(alertInfoSVG)
+	alertWarningGlyph = ui.MustParseSVG(alertWarningSVG)
+)
 
 // alertCloseButton is the 20x20 dismiss button in the original ink-tertiary.
 func (b *Bar) alertCloseButton(c *ui.Context) {
@@ -309,37 +377,6 @@ func (b *Bar) alertCloseButton(c *ui.Context) {
 	if btn.Clicked() && b.onDismiss != nil {
 		b.onDismiss()
 	}
-}
-
-// alertActionButton draws one of the two FloatingAlert actions with the
-// original 32px min-height, 3px radius and accent / transparent faces.
-func (b *Bar) alertActionButton(c *ui.Context, label string, primary bool) {
-	face := alertPrimaryBackground
-	text := alertPrimaryForeground
-	if !primary {
-		face = ui.Transparent
-		text = alertSecondaryForeground
-	}
-	btn := ui.ButtonBase(c).AlignItems(ui.Center).Justify(ui.Center).MinHeight(32).
-		Padding(6, 12).Radius(3).Border(1, alertBorder).Background(face)
-	btn.Children(func() {
-		ui.Text(c, fl(c, label)).FontSize(13).LineHeight(1.38).TextColor(text)
-	})
-	if btn.Clicked() {
-		if primary && b.onAction != nil {
-			b.onAction()
-		} else if !primary && b.onDismiss != nil {
-			b.onDismiss()
-		}
-	}
-}
-
-// primaryActionLabel mirrors the busy primary label from FloatingAlert.tsx.
-func primaryActionLabel(busy bool, action string) string {
-	if busy {
-		return BusyActionText
-	}
-	return action
 }
 
 func (b *Bar) content(c *ui.Context, m Metrics) {

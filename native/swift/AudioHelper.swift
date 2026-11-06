@@ -130,6 +130,21 @@ public func audioPermissionStatus() -> Int32 {
     }
 }
 
+// Typeless main permission:diagnose-microphone: getMediaAccessStatus
+// "restricted" → 2 systemPermissionRestricted, "denied"/"not-determined" → 1
+// systemPermissionDenied, otherwise 0 systemPermissionGrantedButDeviceUnavailable.
+@_cdecl("audioDiagnosePermission")
+public func audioDiagnosePermission() -> Int32 {
+    switch AVCaptureDevice.authorizationStatus(for: .audio) {
+    case .restricted:
+        return 2
+    case .denied, .notDetermined:
+        return 1
+    default:
+        return 0
+    }
+}
+
 @_cdecl("audioRequestPermission")
 public func audioRequestPermission() -> Int32 {
     if audioPermissionStatus() == 1 { return 1 }

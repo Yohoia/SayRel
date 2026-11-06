@@ -70,6 +70,8 @@ const (
 	IssueProvider   IssueKind = "provider-setup"
 	IssueProcessing IssueKind = "processing"
 	IssueRefinement IssueKind = "refinement"
+	// IssueNoSpeech mirrors Typeless RECOVERABLE_NO_SPEECH_DETECTED.
+	IssueNoSpeech IssueKind = "no-speech"
 )
 
 // IssueService mirrors the provider-setup `service` discriminator.
@@ -176,6 +178,13 @@ type Session struct {
 	Practice          *OwnedPracticeTarget
 	CapturedContext   any
 
+	// noSpeechArmed records that Typeless's one-shot recording_active
+	// after-1000ms detection has been scheduled for this session.
+	noSpeechArmed bool
+	// samples counts every PCM sample pushed, so detection can see only the
+	// audio that arrives after its analyser is connected.
+	samples int
+
 	stopCh   chan struct{}
 	stopOnce sync.Once
 	ctx      context.Context
@@ -256,6 +265,17 @@ type Options struct {
 	// OnTimeout stops/drains the native microphone and consumes completion.
 	// Without an adapter the machine finishes on its own.
 	OnTimeout func()
+	// No-speech detection (Typeless BHIm7wKJ.mjs recording_active
+	// after 0x3e8 → startVolumeDetection duration 5, cr.checkInterval 0x64).
+	NoSpeechDelay    time.Duration // 1s after entering recording
+	NoSpeechWindow   time.Duration // 5s detection duration
+	NoSpeechInterval time.Duration // 100ms check interval
+	// OnNoSpeech runs after the machine has entered the no-speech error so
+	// the adapter can stop the native microphone of that session.
+	OnNoSpeech func(sessionID string)
+	// OnNoSpeechRecorded runs after the handler has stored the stopped
+	// recording (Typeless status "error" + saved audio).
+	OnNoSpeechRecorded func(sessionID string)
 }
 
 // Machine owns the single active recording session.
@@ -272,6 +292,7 @@ type Machine struct {
 	refinementRetry *retainedRefinement
 	countdown       *time.Ticker
 	countdownDone   chan struct{}
+	noSpeechDone    chan struct{}
 
 	partialMu        sync.Mutex
 	partialSeq       int
@@ -306,6 +327,15 @@ func New(handler Handler, opts Options) *Machine {
 	}
 	if opts.StopTimeout == 0 {
 		opts.StopTimeout = 15 * time.Second
+	}
+	if opts.NoSpeechDelay == 0 {
+		opts.NoSpeechDelay = time.Second
+	}
+	if opts.NoSpeechWindow == 0 {
+		opts.NoSpeechWindow = 5 * time.Second
+	}
+	if opts.NoSpeechInterval == 0 {
+		opts.NoSpeechInterval = 100 * time.Millisecond
 	}
 	m := &Machine{handler: handler, opts: opts}
 	m.state = State{Phase: PhaseIdle, Context: Context{Mode: ModeVoiceTranscript}}
@@ -364,6 +394,18 @@ func (m *Machine) SetHandsFree() {
 	defer m.mu.Unlock()
 	if m.session != nil && (m.state.Phase == PhaseStarting || m.state.Phase == PhaseRecording) {
 		m.state.Context.HandsFree = true
+		m.enterRecordingActiveLocked()
+	}
+}
+
+// EnterPushToTalk marks a held (hold-style) shortcut session as recording.
+// Typeless 2.10.0 has no reachable hold-to-talk path; this maps SayRel's hold
+// style onto recording_active's initial pushToTalk substate.
+func (m *Machine) EnterPushToTalk() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.session != nil && (m.state.Phase == PhaseStarting || m.state.Phase == PhaseRecording) {
+		m.enterRecordingActiveLocked()
 	}
 }
 
@@ -489,6 +531,11 @@ func (m *Machine) start(mode Mode, handsFree bool) string {
 	m.countdownDone = make(chan struct{})
 	m.countdown = time.NewTicker(time.Second)
 	go m.runCountdown(session, m.countdown, m.countdownDone)
+	if handsFree {
+		// A hands-free start has no key to release; it enters
+		// recording_active when initialization completes, which is now.
+		m.enterRecordingActiveLocked()
+	}
 	return session.ID
 }
 
@@ -674,6 +721,7 @@ func (m *Machine) PushPCM(chunk []float32, sessionID string) {
 		return
 	}
 	s.Frames = append(s.Frames, chunk)
+	s.samples += len(chunk)
 	live := s.Live
 	m.mu.Unlock()
 	if live != nil {
@@ -887,6 +935,7 @@ func (m *Machine) Finish() <-chan Completion {
 		return ch
 	}
 	m.stopCountdownLocked()
+	m.stopNoSpeechLocked() // Typeless stopping entry: cancelVolumeDetection
 	m.state.Phase = PhaseFinishing
 	m.state.Context.IsStartingMicrophone = false
 	s.finishCh = make(chan Completion, 1)
@@ -1079,6 +1128,7 @@ func (m *Machine) releaseSessionLocked() *Session {
 	s := m.session
 	m.session = nil
 	m.stopCountdownLocked()
+	m.stopNoSpeechLocked()
 	if s != nil {
 		s.cancel()
 		if s.Live != nil {

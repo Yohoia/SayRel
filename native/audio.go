@@ -18,6 +18,7 @@ var (
 	audioBandC              func() float32
 	audioPermissionStatusC  func() int32
 	audioRequestPermissionC func() int32
+	audioDiagnoseC          func() int32
 )
 
 var (
@@ -47,6 +48,7 @@ func loadAudio() error {
 			{"audioBand", &audioBandC},
 			{"audioPermissionStatus", &audioPermissionStatusC},
 			{"audioRequestPermission", &audioRequestPermissionC},
+			{"audioDiagnosePermission", &audioDiagnoseC},
 		} {
 			if err := l.sym(bind.fn, bind.name); err != nil {
 				audioErr = err
@@ -129,6 +131,25 @@ func AudioPermissionStatus() int32 {
 		return 2
 	}
 	return audioPermissionStatusC()
+}
+
+// MicrophoneDiagnosis mirrors Typeless permission:diagnose-microphone.
+type MicrophoneDiagnosis int32
+
+const (
+	MicrophoneGrantedButDeviceUnavailable MicrophoneDiagnosis = 0
+	MicrophonePermissionDenied            MicrophoneDiagnosis = 1
+	MicrophonePermissionRestricted        MicrophoneDiagnosis = 2
+)
+
+// AudioDiagnosePermission reports why the microphone could not start. When
+// the helper is unavailable it reports denied, matching ho()'s fallback to the
+// permission variant when the diagnosis fails.
+func AudioDiagnosePermission() MicrophoneDiagnosis {
+	if loadAudio() != nil {
+		return MicrophonePermissionDenied
+	}
+	return MicrophoneDiagnosis(audioDiagnoseC())
 }
 
 // AudioRequestPermission mirrors requestPermission('microphone'): it returns

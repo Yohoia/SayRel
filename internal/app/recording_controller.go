@@ -25,15 +25,25 @@ func int16ToFloat32(samples []int16) []float32 {
 // floating bar's alert model.
 func recordingIssueToFloating(in *recording.Issue) *floating.Issue {
 	if in == nil {
-		return &floating.Issue{Kind: floating.IssueProcessing, Message: "Transcription failed. Please try again.", CanRetry: false}
+		// Qs() falls back to its own description when there is no error text.
+		return &floating.Issue{Kind: floating.IssueProcessing}
 	}
-	return &floating.Issue{
+	out := &floating.Issue{
 		Kind:     floating.IssueKind(in.Kind),
 		Service:  floating.IssueService(in.Service),
 		Message:  in.Message,
 		CanRetry: in.CanRetry,
 	}
+	if out.Kind == floating.IssueMicrophone {
+		// ho() runs permission:diagnose-microphone before choosing its copy.
+		d := diagnoseMicrophone()
+		out.MicrophoneUnavailable = d == native.MicrophoneGrantedButDeviceUnavailable || d == native.MicrophonePermissionRestricted
+	}
+	return out
 }
+
+// diagnoseMicrophone is replaceable in tests.
+var diagnoseMicrophone = native.AudioDiagnosePermission
 
 // recordingController drives one active session from the Fn hotkey (press to
 // talk) and the floating capsule (click to start hands-free, plus its
@@ -190,6 +200,25 @@ func (rc *recordingController) retry() {
 	if completion != nil {
 		rc.handleCompletion(completion)
 	}
+}
+
+// noSpeech handles the machine's RECOVERABLE_NO_SPEECH_DETECTED stop:
+// Typeless stops the recorder (targetState "error", audio not processed) and
+// handleRecoverableError shows so() for kt.MEDIUM.
+func (rc *recordingController) noSpeech(sessionID string) {
+	rc.sessionMu.Lock()
+	current := rc.sessionID == sessionID
+	if current {
+		rc.sessionID = ""
+	}
+	rc.sessionMu.Unlock()
+	if !current {
+		return
+	}
+	rc.generation.Add(1)
+	rc.stopLongPress()
+	rc.stopAudio()
+	rc.floatUI.showIssue(recordingIssueToFloating(rc.machine.State().Context.Issue))
 }
 
 func (rc *recordingController) takeSession() string {

@@ -28,7 +28,7 @@ P1 优先补使用闭环；P2 在其后处理完整性与长期运行。
 | --- | --- | --- | --- |
 | F04 / P1 / 已修复 | 润写失败恢复 | 原问题：fallback 被按普通成功结束，没有即时仅润写重试。 | 2026-11-06：保留原转写、ASR、时长和原会话保留策略，显示 refinement 提示；重试使用当前润写模型/偏好与当前隐私开关，无需历史、麦克风或再次 ASR，结果只进卡片。连续失败继续可重试，取消/新录音/禁用/进入导览清除旧请求。 |
 | F05 / P1 / 已修复 | 插入失败及不确定结果反馈 | 原问题：插入详情未交给卡片，clipboard/unverified 无反馈，目标变化被误描述成密码/IME。 | 2026-11-06：Outcome 贯通即时结果与历史，剪贴板/未验证结果进入现有卡片并展示原因；复制只含正文。目标变化、只读/不可读、密码/IME 分别提示。原生 dispatch 异常直接报告 unknown/native-dispatch-error，禁止第二次粘贴和成功误报。 |
-| F06 / P1 | 开录后无声音检测 | 麦克风 PCM 已进状态机，但没有原版音量检测 actor、无声音事件和恢复提示；静音录音仍可持续，结束后才依赖 ASR 空结果。 | Typeless `BHIm7wKJ.mjs`：`cr` 为 silenceThreshold=1、checkInterval=100ms；recording_active 进入 1s 后检测 5s，没有检测到声音转 recoverable no-speech。需按原版采样语义移植，覆盖取消、模式切换及麦克风停止，不把普通句间停顿当作自动结束。 |
+| F06 / P1 / 已补齐 | 开录后无声音检测 | 原问题：没有原版音量检测 actor，静音录音会一直持续，结束后只能依赖 ASR 返回空结果。 | 2026-11-06：按 Typeless `BHIm7wKJ.mjs` 移植。计时：进入 recording_active 1s 后检测 5s；轻按在松开快捷键时进入，初始化期间已松开或免提开始在开始时进入（与麦克风启动无关），超过 600ms 未松开转长按，不检测；SayRel 的按住风格开始后即进入 pushToTalk。采样：检测开始时才“接入分析器”，只看此后的音频；每 100ms 读最近 2048 个样本，按 getByteTimeDomainData 的 \|b−128\|≥1 判定；1s 时尚未收到首帧音频则跳过本次检测（原版 mediaStream 不存在，错误被忽略）。模式组合切换不重新计时；完成、取消、长按、新会话取消检测。无声音时停止麦克风、不转写、不保留悬浮条重试；历史记为 failed（原版 error）并按“保存历史/保存音频”开关保存录音，练习不记录。提示按原版 so()：错误图标、文案、5s 自动关闭、单个灰色胶囊按钮“打开系统设置”（打开本地设置弹窗）。回归测试见 `internal/recording/nospeech_test.go`、`internal/flow/nospeech_history_test.go`。2026-11-06 用户已在正式版实机验收通过（无声音停止与提示、计时起点、历史记录、各类提示外观）。 |
 | F07 / P1 | 选文与页面上下文 | BeginSessionContext 没有在 AX 选文缺失时调用已有 ReadSelectedText 后备；Lark 特殊字符归一化也未移植。FocusedApp 结构和 referenceContext 丢弃页面 URL。SendScreenContext 默认 false 且没有设置入口，当前“询问页面内容”无法依赖完整可见页面文本。 | Typeless `BHIm7wKJ.mjs` 的 vo/选文准备、主进程 collectFullContext/getSelectedText/Vo 明确提供 Lark 处理、带限制的选文及页面/光标上下文。按应用限制和剪贴板恢复补后备，保留现有安全输入与用户隐私开关，不直接打开屏幕采集。 |
 | F08 / P1 | 词典学习闭环 | correction diff、短期追踪、候选词、接受和撤销 API 都有；main 创建 Manager 后未保留给 UI 的访问入口，没接 OnChanged、ListSuggestions、AcceptSuggestion、UndoLearnedWord。DictionaryLearning 默认关闭，现有设置/词典页面也没有启用入口。因此不能称为用户可用的自动学习。 | SayRel `dictionaryLearning.ts` 提供本地候选确认路径；Typeless `/user/traits` 返回 auto_add_dictionary。先沿用可读的本地确认、入库和撤销，覆盖重启、过期、重复、删除与取消。不要把“有算法包”算作功能完成。 |
 | F09 / P2 | 个性化写作与统计 | `personalSection` 固定显示 -- 和“数据不足”；无画像持久化、启停、风格学习应用和分类统计。首页字数/热力图已经有数据，不能替代这里的能力。 | Typeless 有 `/user/traits` 的编辑反馈和 `/user/personal_stats` 展示，核心分类/权重/学习算法在云端。能直接移植采集条件、字段和 UI 协议；本地学习算法需先明确适配方案，不能凭空定义“个性化百分比”。 |
@@ -60,7 +60,7 @@ P1 优先补使用闭环；P2 在其后处理完整性与长期运行。
 ## 接下来执行顺序
 
 1. 先修现有问题：F04/F05 已完成；额外修复连续失败重试丢录音、进入导览后仍可消费旧外部录音、手动词典未装入会话和 native dispatch 异常可能误判成功。先完成本阶段回归，再进入新增功能。
-2. F06 → F07：补无声音检测、选文后备和上下文获取。
+2. F07：补选文后备和上下文获取（F06 已完成）。
 3. F08 → F09：完成词典学习闭环，再处理个性化本地方案。
 4. F10–F13：补持续清理、默认值、多语言及历史网页动作。
 5. 功能缺口闭环后安排实机验收；M7 发布准备继续后置。

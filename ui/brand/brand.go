@@ -19,6 +19,7 @@ var (
 	answerLight  = load("answer-light.svg")
 	answerDark   = load("answer-dark.svg")
 	symbolWhite  = load("symbol-white-16.svg")
+	alertLockup  = load("alert-lockup.svg")
 )
 
 func load(name string) *ui.SVG {
@@ -46,3 +47,11 @@ func Answer(c *ui.Context) ui.Element { return render(c, answerLight, answerDark
 
 // Symbol is the white 16px mark used by the floating shortcut hint.
 func Symbol(c *ui.Context) ui.Element { return render(c, symbolWhite, symbolWhite) }
+
+// FloatingAlert is the #AFAFAF lockup in the floating alert's na() footer.
+// Typeless logo-with-text at logoSize 56.9 is 56.9 wide and 56.9/110*24 high.
+func FloatingAlert(c *ui.Context) ui.Element {
+	const width = 56.9
+	w, h := alertLockup.Size()
+	return ui.Image(c, alertLockup).Size(width, width*h/w).Label("SayRel")
+}

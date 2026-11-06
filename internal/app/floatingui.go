@@ -51,6 +51,9 @@ type floatingActions struct {
 	retry      func()
 	providers  func(floating.IssueService)
 	microphone func()
+	// microphoneHelp is ho()'s Get help action.
+	microphoneHelp func()
+	settings       func()
 }
 
 // hoverTrack is the floating bar's pointer-hover bookkeeping, polled by
@@ -244,8 +247,23 @@ func floatingBarBounds(area mygo.Rectangle, expanded bool) (x, y, w, h int) {
 	return centerX, bottomY, barWidth, barHeight
 }
 
-// showIssue displays a structured recording issue through the FloatingAlert.
+// showIssue displays a recording issue as its Typeless alert and closes it
+// after that alert's duration, like the Wi timer (hide on elapse for type
+// "error").
 func (f *floatingUI) showIssue(issue *floating.Issue) {
+	f.showIssueOnly(issue)
+	if issue == nil {
+		return
+	}
+	gen := f.gen.Load()
+	time.AfterFunc(floating.AlertContent(*issue).Duration, func() {
+		if f.gen.Load() == gen {
+			f.hide()
+		}
+	})
+}
+
+func (f *floatingUI) showIssueOnly(issue *floating.Issue) {
 	f.stopWaveform()
 	f.stopProgress()
 	f.gen.Add(1)
@@ -275,8 +293,21 @@ func (f *floatingUI) onAlertAction() {
 			f.actions.providers(issue.Service)
 			f.hide()
 			return
-		case issue.Kind == floating.IssueMicrophone && f.actions.microphone != nil:
-			f.actions.microphone()
+		case issue.Kind == floating.IssueNoSpeech && f.actions.settings != nil:
+			// Typeless so() footer: Kt() opens the settings modal; closeOnAction.
+			f.actions.settings()
+			f.hide()
+			return
+		case issue.Kind == floating.IssueMicrophone:
+			// ho(): Get help opens the troubleshooting page, otherwise
+			// permission:request microphone (ask, else open System Settings).
+			if issue.MicrophoneUnavailable {
+				if f.actions.microphoneHelp != nil {
+					f.actions.microphoneHelp()
+				}
+			} else if f.actions.microphone != nil {
+				f.actions.microphone()
+			}
 			f.hide()
 			return
 		case issue.CanRetry && f.actions.retry != nil:
