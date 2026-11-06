@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLongCredentialNeverPaintsUnderEye(t *testing.T) {
@@ -48,5 +49,37 @@ func TestLongCredentialNeverPaintsUnderEye(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCredentialEyeRevealKeepsNeutralSurface(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark-%v", dark), func(t *testing.T) {
+			a, tt := providerFeedbackFixture(t, dark, 1080, 750)
+			a.providerDraft.APIKey = "synthetic-only-key"
+			tt.Frame()
+			tt.Move(10, 10)
+			tt.Advance(time.Second)
+			r, ok := tt.Find("显示凭据")
+			if !ok {
+				t.Fatal("eye missing")
+			}
+			x, y := int(r.X+3), int(r.Y+r.H/2)
+			hidden := tt.Image().RGBAAt(x, y)
+			if err := tt.Click("显示凭据"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			tt.Move(10, 10)
+			tt.Advance(time.Second)
+			if !a.providerShowSecret {
+				t.Fatal("reveal did not work")
+			}
+			shown := tt.Image().RGBAAt(x, y)
+			save(t, os.Getenv("SAYREL_SHOTS"), fmt.Sprintf("eye-neutral-dark-%v", dark), tt)
+			if shown != hidden {
+				t.Fatalf("revealed eye gets selected background: hidden=%v visible=%v", hidden, shown)
+			}
+		})
 	}
 }

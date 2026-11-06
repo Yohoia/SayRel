@@ -4,6 +4,7 @@
 package hub
 
 import (
+	"context"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -152,35 +153,43 @@ type App struct {
 	addingTranslationTarget bool
 	// Typeless storageKey histories (TRANSLATION_MODE_TARGET_LANGUAGE_HISTORY,
 	// INTERFACE_LANGUAGE_HISTORY), newest first.
-	translationTargetHistory []string
-	interfaceLanguageHistory []string
-	pageScroll               ui.ScrollState
-	modalScroll              ui.ScrollState
-	tourOpen                 bool
-	guide                    guideState
-	setup                    setupState
-	guideActions             GuideActions
-	providers                providers.ServiceProviders
-	onSaveProviders          func(providers.ServiceProviders) error
-	providerTab              int
-	webSearch                websearch.Config
-	webSearchSaved           websearch.Config
-	onSaveWebSearch          func(websearch.Config) error
-	webSearchMessage         string
-	unavailableProviders     []string
-	providerDialog           bool
-	providerDraft            providers.Profile
-	providerBaseline         providers.Profile
-	providerBaselineModel    string
-	providerVolcLegacy       bool
-	providerModel            string
-	providerModelInput       string
-	providerShowSecret       bool
-	providerError            string
-	providerTesting          bool
-	providerGeneration       int
-	providerResults          chan providerResult
-	toastRequests            []ui.Toast
+	translationTargetHistory             []string
+	interfaceLanguageHistory             []string
+	pageScroll                           ui.ScrollState
+	modalScroll                          ui.ScrollState
+	tourOpen                             bool
+	guide                                guideState
+	setup                                setupState
+	guideActions                         GuideActions
+	providers                            providers.ServiceProviders
+	onSaveProviders                      func(providers.ServiceProviders) error
+	providerTab                          int
+	webSearch                            websearch.Config
+	webSearchSaved                       websearch.Config
+	onSaveWebSearch                      func(websearch.Config) error
+	searchDialog                         bool
+	searchDraft, searchBaseline          websearch.Profile
+	searchDefault, searchBaselineDefault bool
+	searchError                          string
+	searchGeneration                     int
+	searchTesting                        bool
+	searchCancel                         context.CancelFunc
+	searchResults                        chan searchTestResult
+	searchTest                           func(context.Context, websearch.Profile) error
+	unavailableProviders                 []string
+	providerDialog                       bool
+	providerDraft                        providers.Profile
+	providerBaseline                     providers.Profile
+	providerBaselineModel                string
+	providerVolcLegacy                   bool
+	providerModel                        string
+	providerModelInput                   string
+	providerShowSecret                   bool
+	providerError                        string
+	providerTesting                      bool
+	providerGeneration                   int
+	providerResults                      chan providerResult
+	toastRequests                        []ui.Toast
 }
 
 // NewApp returns a hub state on its home page, the default route qB[0].

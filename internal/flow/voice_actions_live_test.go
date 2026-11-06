@@ -151,14 +151,14 @@ func TestWebAnswersLiveSearch(t *testing.T) {
 	defer vault.Close()
 	config := settings.NewStoreWithCredentials(filepath.Join(dir, "settings.json"), vault).Get()
 	p, model, ok, err := providers.SelectedProvider(config.ServiceProviders, providers.ServiceRefinement)
-	if err != nil || !ok || !providers.SupportsDeepSeekSearch(p) {
-		t.Fatal("configured writing model is not an official DeepSeek provider")
+	if err != nil || !ok || !config.WebSearch.Enabled {
+		t.Fatal("configure a writing model and a default search provider first")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 	defer cancel()
-	result, err := providers.AskAnything(ctx, p, model, "请联网查询 Go 编程语言官方发布记录，回答最新稳定版版本号并附来源。", nil, websearch.Config{Enabled: true, Provider: "deepseek"})
+	result, err := providers.AskAnything(ctx, p, model, "请联网查询 Go 编程语言官方发布记录，回答最新稳定版版本号并附来源。", nil, config.WebSearch)
 	if err != nil {
-		t.Fatal("live DeepSeek search and grounded answer validation failed: " + err.Error())
+		t.Fatal("live configured search and grounded answer validation failed: " + err.Error())
 	}
 	if result.Delivery != "reply" || result.WebMetadata == nil || len(result.WebMetadata.Chunks) == 0 || len(result.WebMetadata.Supports) == 0 || result.Text == "" {
 		t.Fatal("live search returned no grounded answer")
@@ -172,5 +172,5 @@ func TestWebAnswersLiveSearch(t *testing.T) {
 			t.Fatal("live response contained a fixture or invalid source")
 		}
 	}
-	t.Log("validated live DeepSeek search, current writing model and grounded sources")
+	t.Log("validated live configured search, current writing model and grounded sources")
 }

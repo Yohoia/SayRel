@@ -1,5 +1,18 @@
 # Ask anything 网页搜索与跳转
 
+## 2026-11-06：Firecrawl / Tavily 服务商配置
+
+按用户要求移除 DeepSeek Search，当前网页检索仅支持 Firecrawl 与 Tavily。两家使用独立配置、凭据、启用状态和默认选择，服务商页复用语音转写/文本润写的卡片与配置弹窗；无需配置搜索模型，继续使用当前文本润写模型生成答案。弹窗支持 HTTPS API 基础 URL、框内眼睛图标、获取 Key/接口文档链接、连接测试、保存与放弃草稿；结果使用已有顶部 toast。测试连接只检索固定关键词，不提交用户口述或参考上下文。
+
+Firecrawl 沿用 `/v2/search` + Markdown 抓取；Tavily 使用 `/search`、`search_depth=basic`、`max_results=5`、`include_raw_content=markdown`、`include_answer=false`，优先正文、无正文时使用检索片段，并沿用来源过滤/正文长度/引用校验。接口依据 [Tavily 官方 Search 文档](https://docs.tavily.com/documentation/api-reference/endpoint/search)。
+
+凭据分别保存至现有本地加密凭据库的 `search.firecrawl` / `search.tavily`，不写入设置 JSON；读失败时保留原凭据，取消不保存。旧 Firecrawl 配置与同名凭据继续沿用；旧 DeepSeek Search 选择迁移为关闭、无默认服务，不自动借用润写 Key 或启用其他服务商。切换默认服务不会删除另一家的配置。
+
+用户提供的 `图标集tubiao-firecrawl-light.svg`（替换首版 `irecrawl.svg`）/ `tavily.svg` 原样复制为 `ui/hub/assets/search-firecrawl.svg` / `search-tavily.svg`，用于 32px 卡片标志与 40px 弹窗标志。保留 Firecrawl 原橙色；Tavily 的 currentColor 跟随深浅色主题。
+
+以下旧记录描述此前实现及当时验收，不代表当前仍支持 DeepSeek Search。
+
+
 2026-11-05：按用户选择跳过外部应用实机回归，先推进网页功能。本轮接入搜索结果页跳转，继续使用当前配置的润写模型，不增加搜索 API 凭据。
 
 ## 已接入
@@ -63,3 +76,19 @@ DeepSeek 普通 Chat Completions 请求没有内置联网步骤。本次由客�
 - 全量 Go 测试、全量竞态检查通过；DeepSeek 适配完成后再检查受影响的协议与界面测试，并重新签名打包。
 
 外部应用的录音、目标焦点、插入与设备回归继续按用户选择跳过。本轮不将协议和离屏界面检查记为外部应用实机验收。
+
+### 本次配置改造的验证
+
+- 本地 HTTP 替身验证 Firecrawl / Tavily 的请求头、参数、正文/片段处理、无结果、错误和来源去重；检索 Key 与文本模型 Key 分离，Tavily 可配合任意已支持的润写模型。
+- 凭据库测试验证两家独立保存、单独清除、锁定读取失败时保留，以及旧 Firecrawl / DeepSeek Search 配置迁移。
+- 真实 mygo 组件测试验证卡片入口、缺 Key 拦截、默认切换、保存失败保留草稿、取消确认、连接测试反馈与过期结果隔离。已查看浅色与 760px 深色窗口截图，确认用户图标分别在卡片和弹窗显示；过程图片在本地 `.oil-ui/search-providers/shots/`，不提交。
+- `go test ./...`、`go vet ./...`、受影响配置/协议/交互的竞态检查通过。未使用用户凭据调用实际搜索服务，未进行实机语音或插入回归。
+
+### 2026-11-06：凭据眼睛按钮与网页检索启用修复
+
+用户反馈显隐按钮出现深色实底、图标对比不足，以及 Firecrawl 已保存且连接测试通过，但打开总开关仍提示选择默认服务。使用合成凭据复现：共享眼睛按钮使用了 ButtonBase.Selected 的整块反色样式；配置中只有一个可用服务、Provider 为空时，总开关校验直接拒绝。
+
+- 显隐按钮改为显式透明底，保留悬停颜色和焦点指示，不再使用选中按钮的背景；眼睛图标与可访问名称继续反映当前显隐状态。浅深色像素测试在修复前分别观察到白底变近黑、深底变近白，修复后底色一致。
+- 首次保存已启用且可用的搜索配置会补上默认选择，总开关保持关闭；沿用原版 Providers.tsx 保存可用模型时指定默认项的做法。全局开启优先采用已有有效默认；没有默认时，只有一家已启用可用配置就选用它，没有已启用项但只有一家已配置可用服务也可选用并启用。存在多家同优先级候选时明确要求选择，不随机使用。凭据不可读不作为可用候选。
+- 设置选择在副本上完成，保存成功才应用；写入失败不改变总开关、默认或服务启用状态。未更改或读取真实 Key，也未重复调用用户账户的连接测试。
+- 回归命令：`go test ./ui/hub -run 'TestCredentialEyeRevealKeepsNeutralSurface|TestEnableSearch|TestSaveFirstEnabledSearchProviderBecomesDefault' -count=1` 修复前失败、修复后通过；相关竞态检查、完整 hub 测试与 go vet 通过。已查看合成凭据的浅深色渲染截图，位于本地 `.oil-ui/search-fixes/shots/`。

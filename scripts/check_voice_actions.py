@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--web-answers', action='store_true', help='Check the configured model with synthetic retrieval pages; no Firecrawl account is used')
-    parser.add_argument('--live-search', action='store_true', help='Run one public query using the configured DeepSeek Search API account')
+    parser.add_argument('--live-search', action='store_true', help='Run one public query using the configured web search provider')
     args = parser.parse_args()
     source = Path.home() / "Library/Application Support/SayRel"
     required = ["settings.json", "credentials/master.key", "credentials/credentials.db"]

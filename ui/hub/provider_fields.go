@@ -62,7 +62,7 @@ func (a *App) providerSecretField(c *ui.Context, p palette, key, label string, v
 				name, icon = "隐藏凭据", "provider-eye-off"
 			}
 			button := ui.ButtonBase(c.Key("provider-reveal")).Size(32, 32).Shrink(0).
-				Radius(6).Center().Selected(a.providerShowSecret).
+				Radius(6).Center().Background(ui.Transparent).
 				Label(localized(c, name)).Tooltip(localized(c, name))
 			color := p.textTertiary
 			if button.Hovered() {

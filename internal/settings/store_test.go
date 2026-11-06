@@ -2,6 +2,7 @@ package settings
 
 import (
 	"errors"
+	"github.com/yohoia/mygo-sayrel/internal/websearch"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,19 +25,27 @@ func TestWebSearchCredentialsUseVaultAndSurviveLockedRead(t *testing.T) {
 	store := NewStoreWithCredentials(path, creds)
 	next := store.Get()
 	next.WebSearch.Enabled = true
-	next.WebSearch.APIKey = "search-only-secret"
+	next.WebSearch.Provider = "tavily"
+	for _, id := range websearch.IDs {
+		p := websearch.DefaultProfile(id)
+		p.Enabled = true
+		p.APIKey = id + "-search-only-secret"
+		next.WebSearch.Put(p)
+	}
 	if err := store.Save(next); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(path)
 	if strings.Contains(string(raw), "search-only-secret") {
-		t.Fatal("search secret leaked to settings JSON")
+		t.Fatal("search secret leaked")
 	}
 	creds.locked = true
 	locked := NewStoreWithCredentials(path, creds)
 	next = locked.Get()
-	if !next.WebSearch.CredentialsUnavailable {
-		t.Fatal("locked search credential not reported")
+	for _, id := range websearch.IDs {
+		if !next.WebSearch.Profile(id).CredentialsUnavailable {
+			t.Fatal("locked key not reported")
+		}
 	}
 	next.Language = "zh-CN"
 	if err := locked.Save(next); err != nil {
@@ -45,16 +54,42 @@ func TestWebSearchCredentialsUseVaultAndSurviveLockedRead(t *testing.T) {
 	creds.locked = false
 	reopened := NewStoreWithCredentials(path, creds)
 	next = reopened.Get()
-	if next.WebSearch.APIKey != "search-only-secret" || !next.WebSearch.Enabled {
-		t.Fatal("search configuration did not survive reload")
+	for _, id := range websearch.IDs {
+		if next.WebSearch.Profile(id).APIKey != id+"-search-only-secret" {
+			t.Fatal("key not preserved")
+		}
 	}
-	next.WebSearch.APIKey = ""
-	next.WebSearch.Enabled = false
+	p := next.WebSearch.Profile("firecrawl")
+	p.APIKey = ""
+	p.Enabled = false
+	next.WebSearch.Put(p)
 	if err := reopened.Save(next); err != nil {
 		t.Fatal(err)
 	}
-	if creds.values["search.firecrawl"] != "" {
-		t.Fatal("cleared search key retained")
+	if creds.values["search.firecrawl"] != "" || creds.values["search.tavily"] == "" {
+		t.Fatal("clearing one service damaged another")
+	}
+}
+
+func TestLegacySearchMigration(t *testing.T) {
+	for _, provider := range []string{"firecrawl", "deepseek"} {
+		t.Run(provider, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "settings.json")
+			if err := os.WriteFile(path, []byte(`{"settings":{"webSearch":{"enabled":true,"provider":"`+provider+`"}}}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			creds := &fakeCredStore{values: map[string]string{"search.firecrawl": "legacy-firecrawl-secret"}}
+			got := NewStoreWithCredentials(path, creds).Get().WebSearch
+			if got.Profile("firecrawl").APIKey != "legacy-firecrawl-secret" {
+				t.Fatal("lost legacy credential")
+			}
+			if provider == "deepseek" && (got.Enabled || got.Provider != "") {
+				t.Fatal("removed provider silently enabled a different service")
+			}
+			if provider == "firecrawl" && (!got.Enabled || !got.Profile("firecrawl").Enabled) {
+				t.Fatal("legacy firecrawl configuration disabled")
+			}
+		})
 	}
 }
 

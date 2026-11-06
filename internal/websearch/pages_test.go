@@ -13,7 +13,7 @@ import (
 // Both response formats must retain source order and bound Unicode context
 // identically, even when rejected/duplicate entries precede readable pages.
 func TestProvidersBoundUnicodePages(t *testing.T) {
-	for _, provider := range []string{"firecrawl", "deepseek"} {
+	for _, provider := range []string{"firecrawl", "tavily"} {
 		t.Run(provider, func(t *testing.T) {
 			title := strings.Repeat("🙂", 301)
 			body := strings.Repeat("字🙂", 6001)
@@ -26,7 +26,7 @@ func TestProvidersBoundUnicodePages(t *testing.T) {
 				items = append(items, page, page)
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if provider == "deepseek" {
+				if provider == "tavily" {
 					_ = json.NewEncoder(w).Encode(map[string]any{"results": items})
 				} else {
 					_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"web": items}})
@@ -34,8 +34,8 @@ func TestProvidersBoundUnicodePages(t *testing.T) {
 			}))
 			defer server.Close()
 			query := search
-			if provider == "deepseek" {
-				query = deepSeek
+			if provider == "tavily" {
+				query = tavily
 			}
 			pages, err := query(context.Background(), "synthetic-key", "question", server.URL, server.Client())
 			if err != nil || len(pages) != 5 {

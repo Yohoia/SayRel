@@ -84,38 +84,35 @@ func TestGroundedAnswerRejectsFabricatedOrMissingSources(t *testing.T) {
 	}
 }
 
-func TestDeepSeekSearchReusesOnlyItsOwnOfficialCredential(t *testing.T) {
+func TestTavilySearchIsIndependentOfWritingModel(t *testing.T) {
 	old := http.DefaultTransport
 	defer func() { http.DefaultTransport = old }()
-	searchCalls, chatCalls := 0, 0
+	searches := 0
 	http.DefaultTransport = webRoundTrip(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != "api.deepseek.com" {
-			t.Fatal("unexpected destination")
+		if r.URL.Host != "api.tavily.com" {
+			return old.RoundTrip(r)
 		}
-		if r.Header.Get("Authorization") != "Bearer existing-model-key" {
-			t.Error("search did not reuse current DeepSeek credential")
+		searches++
+		if r.Header.Get("Authorization") != "Bearer search-only-key" {
+			t.Error("writing credential forwarded to Tavily")
 		}
-		body := `{"choices":[{"finish_reason":"stop","message":{"content":"{\"delivery\":\"reply\",\"refine_text\":\"\",\"web_search\":true}"}}]}`
-		if r.URL.Path == "/v1/tools/search" {
-			searchCalls++
-			body = `{"results":[{"url":"https://example.org/news","content":"版本2.4已发布"}]}`
-		} else {
-			chatCalls++
-			if chatCalls == 2 {
-				body = `{"choices":[{"finish_reason":"stop","message":{"content":"{\"paragraphs\":[{\"text\":\"版本2.4已发布。\",\"sources\":[1]}]}"}}]}`
-			}
-		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"results":[{"url":"https://example.org/news","raw_content":"公告正文"}]}`)), Header: http.Header{}}, nil
 	})
-	p := Profile{Service: ServiceRefinement, Protocol: "openai-chat", Endpoint: "https://api.deepseek.com", APIKey: "existing-model-key"}
-	result, err := AskAnything(context.Background(), p, "deepseek-flash", "请联网查最新版本", nil, websearch.Config{Enabled: true, APIKey: "unrelated-firecrawl-key"})
-	if err != nil || result.WebMetadata == nil || searchCalls != 1 || chatCalls != 2 {
-		t.Fatalf("result=%+v err=%v", result, err)
-	}
-	for _, endpoint := range []string{"http://api.deepseek.com", "https://proxy.example/deepseek", "https://api.deepseek.com.evil.invalid", "https://user@api.deepseek.com", "https://api.deepseek.com:1234"} {
-		p.Endpoint = endpoint
-		if SupportsDeepSeekSearch(p) {
-			t.Errorf("accepted unrelated key origin: %s", endpoint)
+	turns := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turns++
+		content := `{"delivery":"reply","refine_text":"","web_search":true}`
+		if turns == 2 {
+			content = `{"paragraphs":[{"text":"公告内容。","sources":[1]}]}`
 		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": content}}}})
+	}))
+	defer server.Close()
+	p := websearch.DefaultProfile("tavily")
+	p.Enabled = true
+	p.APIKey = "search-only-key"
+	got, err := AskAnything(context.Background(), Profile{Service: ServiceRefinement, Protocol: "openai-chat", Endpoint: server.URL, APIKey: "writing-only-key"}, "any-writing-model", "请联网查公告", nil, websearch.Config{Enabled: true, Provider: "tavily", Profiles: []websearch.Profile{p}})
+	if err != nil || got.WebMetadata == nil || searches != 1 || turns != 2 {
+		t.Fatalf("searches=%d turns=%d err=%v", searches, turns, err)
 	}
 }

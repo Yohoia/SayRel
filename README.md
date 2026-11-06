@@ -116,7 +116,7 @@ API 凭据与普通设置分开保存：使用 AES-256-GCM 加密后写入本地
 
 当前版本为 **0.1.0**，主要功能已接入，仍在对齐交互细节并进行实机验收。已有真实口述和提问模型链路记录；完整翻译插入、不同目标应用、设备切换及长录音等场景仍需继续验证。
 
-首次使用引导与三种互动练习已接入，见 [M6 记录](./docs/m6-onboarding.md)。Ask anything 已加入回答/替换分流、选文原位改写和只读内容答案卡，见[对齐记录](./docs/ask-anything-alignment.md)；网页跳转、四站点搜索结果页，以及答案卡联网回答与来源引用已接入，见[网页功能记录](./docs/web-actions.md)。联网检索默认关闭，可复用当前 DeepSeek 润写模型的 API Key；Firecrawl 为可选项。个性化统计、正式公证和自动更新发布链路尚未完成。发布工作暂缓，先按[功能对照清单](./docs/functional-parity-audit.md)补齐逻辑。功能接入、模拟协议测试和真实设备验收分别记录，详见[开发计划](./docs/development-plan.md)与[原生验收记录](./docs/native-acceptance.md)。
+首次使用引导与三种互动练习已接入，见 [M6 记录](./docs/m6-onboarding.md)。Ask anything 已加入回答/替换分流、选文原位改写和只读内容答案卡，见[对齐记录](./docs/ask-anything-alignment.md)；网页跳转、四站点搜索结果页，以及答案卡联网回答与来源引用已接入，见[网页功能记录](./docs/web-actions.md)。联网检索默认关闭，支持 Firecrawl 和 Tavily 独立配置、连接测试与默认服务选择。个性化统计、正式公证和自动更新发布链路尚未完成。发布工作暂缓，先按[功能对照清单](./docs/functional-parity-audit.md)补齐逻辑。功能接入、模拟协议测试和真实设备验收分别记录，详见[开发计划](./docs/development-plan.md)与[原生验收记录](./docs/native-acceptance.md)。
 
 ### 参与开发
 

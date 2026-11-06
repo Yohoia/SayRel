@@ -19,13 +19,13 @@ var homeStatSVGs embed.FS
 
 var homeStatIcons = loadHomeStatIcons()
 
-//go:embed assets/settings-*.svg assets/preset-*.svg assets/provider-eye*.svg assets/toast-*.svg
+//go:embed assets/settings-*.svg assets/preset-*.svg assets/provider-eye*.svg assets/toast-*.svg assets/search-*.svg
 var supplementalSVGs embed.FS
 
 func init() {
 	// Original SayRel Providers.tsx MUI VisibilityOutlined/VisibilityOffOutlined;
 	// Typeless D03Xuq2V.js CustomSnackbar's success/error/info glyphs.
-	for _, name := range []string{"provider-eye", "provider-eye-off", "toast-success", "toast-error", "toast-info"} {
+	for _, name := range []string{"search-firecrawl", "search-tavily", "provider-eye", "provider-eye-off", "toast-success", "toast-error", "toast-info"} {
 		data, err := supplementalSVGs.ReadFile("assets/" + name + ".svg")
 		if err != nil {
 			panic(err)
@@ -63,6 +63,17 @@ var allProviderLogos = func() map[string]ui.ImageSource {
 		}
 		out[preset.ID] = src
 	}
+	// User-supplied Firecrawl artwork has an explicit orange fill. Images
+	// retain it; Icon would use the paths as a monochrome mask.
+	data, err := supplementalSVGs.ReadFile("assets/search-firecrawl.svg")
+	if err != nil {
+		panic(err)
+	}
+	src, err := ui.DecodeImage(data)
+	if err != nil {
+		panic(err)
+	}
+	out["search-firecrawl"] = src
 	return out
 }()
 

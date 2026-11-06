@@ -3,7 +3,6 @@ package providers
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 	"strings"
 
 	"github.com/yohoia/mygo-sayrel/internal/grounding"
@@ -60,12 +59,6 @@ For questions requiring live/current facts or when the spoken request asks you t
 		if !search.Enabled {
 			return AskResult{}, providerError("Enable web search in Providers before requesting a live answer.")
 		}
-		if search.Provider == "" || search.Provider == "deepseek" {
-			if !SupportsDeepSeekSearch(p) {
-				return AskResult{}, providerError("Choose a configured DeepSeek writing model before using DeepSeek web search.")
-			}
-			search.APIKey = p.APIKey
-		}
 		pages, searchErr := websearch.Search(ctx, search, transcript)
 		if searchErr != nil {
 			return AskResult{}, searchErr
@@ -80,13 +73,6 @@ For questions requiring live/current facts or when the spoken request asks you t
 		result.ExternalAction = &webaction.Action{Target: target}
 	}
 	return result, err
-}
-
-// Never forward another provider's credential to DeepSeek's search host,
-// including a third-party proxy that happens to use a DeepSeek model name.
-func SupportsDeepSeekSearch(p Profile) bool {
-	u, err := url.Parse(p.Endpoint)
-	return err == nil && p.Service == ServiceRefinement && strings.TrimSpace(p.APIKey) != "" && u.Scheme == "https" && u.Hostname() == "api.deepseek.com" && u.Port() == "" && u.User == nil
 }
 
 func parseAskResult(raw string) (AskResult, error) {

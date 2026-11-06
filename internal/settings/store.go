@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/yohoia/mygo-sayrel/internal/providers"
+	"github.com/yohoia/mygo-sayrel/internal/websearch"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,7 +41,6 @@ type Store struct {
 	cache             *Settings
 	deviceID          string
 	unavailable       map[string]bool
-	searchUnavailable bool
 }
 
 // NewStore returns a Store backed by path. The parent directory is created
@@ -81,6 +81,7 @@ func (s *Store) Get() Settings {
 	if loaded {
 		merged = MergeSettings(&doc.Settings)
 	}
+	merged.WebSearch = merged.WebSearch.Normalize()
 	s.hydrateCredentials(&merged)
 	s.cache = &merged
 	return merged.Clone()
@@ -94,10 +95,11 @@ func (s *Store) Save(next Settings) error {
 	defer s.mu.Unlock()
 
 	merged := MergeSettings(&next)
+	merged.WebSearch = merged.WebSearch.Normalize()
 	if err := s.persistCredentials(merged); err != nil {
 		return err
 	}
-	merged.WebSearch.CredentialsUnavailable = s.searchUnavailable
+
 	if s.deviceID == "" {
 		s.deviceID = newDeviceID()
 	}
@@ -152,6 +154,9 @@ func sanitize(s Settings) Settings {
 	out := s.Clone()
 	out.Provider.APIKey = ""
 	out.WebSearch.APIKey = ""
+	for i := range out.WebSearch.Profiles {
+		out.WebSearch.Profiles[i].APIKey = ""
+	}
 	for i := range out.ServiceProviders.Profiles {
 		out.ServiceProviders.Profiles[i].APIKey = ""
 		out.ServiceProviders.Profiles[i].AccessToken = ""
@@ -173,10 +178,18 @@ func (s *Store) hydrateCredentials(settings *Settings) {
 		return
 	}
 	s.unavailable = map[string]bool{}
-	key, err := s.creds.Get("search.firecrawl")
-	s.searchUnavailable = err != nil
-	settings.WebSearch.APIKey = key
-	settings.WebSearch.CredentialsUnavailable = s.searchUnavailable
+	for _, id := range websearch.IDs {
+		p := settings.WebSearch.Profile(id)
+		key, err := s.creds.Get("search." + id)
+		p.CredentialsUnavailable = err != nil
+		if err == nil {
+			p.APIKey = key
+		}
+		if len(settings.WebSearch.Profiles) == 0 && id == "firecrawl" && key != "" {
+			p.Enabled = true
+		}
+		settings.WebSearch.Put(p)
+	}
 	for i := range settings.ServiceProviders.Profiles {
 		profile := &settings.ServiceProviders.Profiles[i]
 		raw, err := s.creds.Get(credentialAccount(profile.ID))
@@ -201,14 +214,16 @@ func (s *Store) persistCredentials(settings Settings) error {
 	if s.creds == nil {
 		return nil
 	}
-	if settings.WebSearch.APIKey != "" {
-		if err := s.creds.Set("search.firecrawl", settings.WebSearch.APIKey); err != nil {
-			return fmt.Errorf("save search credentials: %w", err)
-		}
-		s.searchUnavailable = false
-	} else if !s.searchUnavailable {
-		if err := s.creds.Delete("search.firecrawl"); err != nil {
-			return fmt.Errorf("remove search credentials: %w", err)
+	for _, p := range settings.WebSearch.Profiles {
+		account := "search." + p.Provider
+		if p.APIKey != "" {
+			if err := s.creds.Set(account, p.APIKey); err != nil {
+				return fmt.Errorf("save search credentials: %w", err)
+			}
+		} else if !p.CredentialsUnavailable {
+			if err := s.creds.Delete(account); err != nil {
+				return fmt.Errorf("remove search credentials: %w", err)
+			}
 		}
 	}
 	for _, profile := range settings.ServiceProviders.Profiles {

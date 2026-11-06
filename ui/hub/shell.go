@@ -12,6 +12,7 @@ func (a *App) View(c *ui.Context) {
 	a.collectStatistics()
 	a.collectHistoryActions()
 	a.collectProviderResults()
+	a.collectSearchResults()
 	c.SetTheme(Theme(c.Theme().Dark))
 	p := paletteFor(c.Theme().Dark)
 	if a.micTesting && a.micLevelFn != nil {
@@ -39,6 +40,7 @@ func (a *App) View(c *ui.Context) {
 	a.dictionaryImport(c, p)
 	a.microphoneDialog(c, p)
 	a.providerEditor(c, p)
+	a.searchProviderEditor(c, p)
 	a.languageVariantsDialog(c, p)
 	a.featureTour(c, p)
 	a.translationTargetDialog(c, p)

@@ -51,6 +51,7 @@ type Config struct {
 // Clone returns a deep copy of the config slices so sessions do not share
 // mutable state with the live settings.
 func (c Config) Clone() Config {
+	c.WebSearch = c.WebSearch.Clone()
 	out := c
 	out.PreferredLanguages = append([]string(nil), c.PreferredLanguages...)
 	out.Providers = providers.ServiceProviders{

@@ -222,6 +222,7 @@ func MergeSettings(persisted *Settings) Settings {
 // used by flow.Config.Clone.
 func (s Settings) Clone() Settings {
 	out := s
+	out.WebSearch = s.WebSearch.Clone()
 	out.PreferredLanguages = append([]string(nil), s.PreferredLanguages...)
 	out.TranslationTargetLanguages = append([]string(nil), s.TranslationTargetLanguages...)
 	out.ProviderCredentialsUnavailable = append([]string(nil), s.ProviderCredentialsUnavailable...)

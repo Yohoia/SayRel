@@ -544,7 +544,9 @@ func (a *App) closeProvider() {
 func providerField(c *ui.Context, key, label string, value *string, secret bool, inputLabels ...string) ui.Element {
 	p := paletteFor(c.Theme().Dark)
 	field := ui.Column(c).Gap(8).Children(func() {
-		hubText(c, label).FontSize(13).FixedLineHeight(20).FontWeight(500).TextColor(p.textPrimary)
+		if label != "" {
+			hubText(c, label).FontSize(13).FixedLineHeight(20).FontWeight(500).TextColor(p.textPrimary)
+		}
 		inputLabel := label
 		if len(inputLabels) > 0 {
 			inputLabel = inputLabels[0]
