@@ -158,3 +158,32 @@ git diff --check
 对照 Typeless `DgIickWL.mjs` 的 `sy1`，将外阴影改为按键内部的 8px 色带，底部偏移 -4px、Gaussian blur 5.5px，受圆角裁剪，文字绘制在色带上方。此前 `Painter.Shadow` 会排除中间矩形，且自定义绘制先于元素的子级裁剪执行，造成截图中的白色矩形底块和外溢光晕。
 
 像素回归覆盖浅深色、蓝色/绿色、短键/长键：边框外与无色带基准一致，边框内保留模糊颜色。`go test ./ui/hub -count=1` 通过。
+
+## 2026-11-06：服务商弹窗与全局提示
+
+- 凭据显隐复用 SayRel `Providers.tsx` 的 `VisibilityOutlined` / `VisibilityOffOutlined`，18px 图标位于 40px 输入框内部右侧；输入区与 32px 按钮分开占位并单独裁剪，默认保持密码模式，切换不更改草稿及异步请求版本。
+- 获取 API Key 和模型文档统一为各自标题行最右侧的 12px、16px 行高、text.tertiary 细线链接（线条单独绘制，与文字分开，外链箭头不带线），hover 使用 text.secondary。模型删除按钮按 SayRel `.provider-model` 的右侧 8px 留白内移。
+- 新增 `ui/hub/feedback.go`，复用 mygo `ToastViewportBase` / `ToastBase` 的生命周期、去重、最多三条、悬停/焦点/窗口失焦暂停计时和无障碍播报。视觉沿用 Typeless `D03Xuq2V.js` CustomSnackbar 的 `#333333fa`、白字 14px/1.4、12px 间隔和成功色 `#008635`；默认 3000ms 来自 `CuIjbClg.mjs`。位置与圆角遵照用户要求调整为窗口顶部居中胶囊，支持轻量进出场过渡。
+- 已接入连接测试、加载模型、模型添加/移除、服务商保存及删除、词典保存/导入/删除，以及历史删除/重试/音频导出结果。保存失败继续保留输入，异步结果按服务商会话版本过滤；用户取消操作不产生成功提示。
+- 回归：凭据切换不改值、不取消请求；连接成功/401 失败使用本地 HTTP 替身；保存失败保留草稿、成功后关闭弹窗仍可见提示；过期结果不串到新配置；模型增删与重复输入均有反馈。`go test ./ui/hub`、相关交互的竞态检查与 `go vet ./ui/hub ./internal/app` 通过。未调用真实服务商。
+- 已查看浅/深色及 1080px/760px 窗口的原生渲染截图，过程证据位于本地 `.oil-ui/provider-feedback/shots/`，不提交。
+
+### 长凭据与链接细线回改
+
+用户反馈密钥圆点与眼睛重叠。新增 `TestLongCredentialNeverPaintsUnderEye`，对比空值和长合成凭据在眼睛按钮区域的像素：原实现三种状态出现 59/53/1 个变动像素，复现文字进入按钮区域。保留原外框，将编辑器与按钮改为同一行的独立布局，编辑器收缩并裁剪；1080/760px、显示/隐藏四种组合全部通过。细线改为文字下方间隔 1px 的独立 0.5px 线条，外链箭头单独排版。前后截图位于本地 `.oil-ui/provider-feedback/credential-fix/`，均为合成凭据。
+
+## 2026-11-06：可选实时转写字幕
+
+- 本地 Typeless 2.10.0 的 `BHIm7wKJ.mjs` 悬浮条组件、状态出口和设置文案中未发现实时字幕显示。此前为对齐该版本移除了 SayRel 文字条；`showLiveTranscript` 持久化字段与 partial 事件链路仍保留。
+- 原版 SayRel 的 `LiveTranscript.tsx`、`floating-bar/styles.css:53–65`、`SettingsPanel.tsx` AudioSection 提供单行预览与独立开关。本次用户明确选择扩展为“最多两行字幕”，因此恢复设置 → 音频 → 显示实时转写。保留原设置默认值 true；关闭只控制显示，实时识别、润写、插入和历史不受影响，录音中重新开启显示最新已收到内容。
+- `ui/floating/transcript.go` 独立封装预览，沿用 SayRel 360px 宽、15px 字号、与悬浮条 16px 间距和 220ms 淡入。用户选择的两行方案使用 22px 行高、固定 60px 高度；背景、边框、圆角沿用当前 Typeless 深色提示层，保证复杂桌面背景上的可读性。按实际字形布局裁剪到最后两行，不按字节截断、不伪造打字动画、不追加重复的 ASR 修正片段。缓存字形布局以避免每次波形刷新重复排版。翻译/提问指示器出现时字幕在其上方，仍然点击穿透、不抢输入焦点。
+- 状态：无文字时不显示；录音/免提时更新；处理中保留最后一帧；完成、取消、错误隐藏，下一段录音清空。既有会话编号与录音阶段检查继续拦截过期 partial。
+- 本地 WebSocket 替身覆盖 `qwen-audio-3.1-asr-flash-message` 与 `qwen-audio-3.1-asr-flash-streaming`：结束录音前可收到草稿、修正及成句结果，最终结果不变。字幕兼容其他已支持的实时识别协议；非实时模型不显示空框。更新频率取决于服务商，不保证逐字返回。
+- 验证：`go test ./ui/floating ./ui/hub ./internal/app ./internal/providers ./internal/settings`、新增交互/协议测试的 `-race` 及 `go vet` 通过。覆盖开关保存/失败回退、两行末尾像素对照、短长文本稳定位置、中英/阿语/emoji 混排、窄窗口和模式叠放。已查看实际 mygo 渲染截图；未调用真实 Qwen 服务、未进行外部应用插入回归。此局部功能按存量项目流程由主代理自查，未派独立评审。
+
+## 2026-11-06：长按快捷键参考与麦克风设备提示
+
+- Typeless `BHIm7wKJ.mjs` 的 `LONG_PRESS_MS=600`、`long_pressing` 状态，配合 `DOsqn1Op.js` 的 `Co()`：长按 toggle 快捷键取消当前录音，隐藏胶囊并显示快捷键参考，松开或 Esc 关闭；hold 类型仍用于按住说话，不触发此教学提示。当前基础组件已存在，本次补强计时与手势归属：从按下开始计时，扣除同步麦克风初始化耗时；原生按键与超时回调统一到 UI 事件队列，释放或新手势会使已经排队的旧超时失效，并核对录音 session ID。样式沿用原组件的 360–440px 范围、8px 圆角、14px 文字与 Typeless 深色表格；内容使用当前第一项启用绑定，禁用项目不显示。
+- Typeless `DOsqn1Op.js` `Hf.startRecording()` / `ra()`：录音成功取得麦克风后，对比上一段录音的设备 ID；首次或设备变化才显示 `Using + label`，`kt.SHORT=2000ms`，无关闭按钮和类型图标。`BHIm7wKJ.mjs:5925` 将 recorder actor 保留于状态机根部，因此同设备连续录音不重复提示。此行为发生在录音启动，应用启动本身不请求录音。
+- Go 端复用现有 CoreAudio 设备列表解析选择设备：配置 UID 优先，失效配置按原生层既有行为回落到系统默认；标签无法解析时不编造名称。`microphoneNotice` 保留上一成功设备，只由正式录音成功回调更新，麦克风设置测试不触发。浮层使用原有深色提示样式、14px 字号，2 秒定时刷新自动隐藏；错误、长按教学和处理阶段不显示。提示位于实时字幕上方，不抢焦点、不接管鼠标、不移动字幕和胶囊。未修改 Swift。
+- 验证：`go test ./internal/app ./ui/floating ./internal/recording`、新增提示测试与手势队列测试、相关 `-race`、`go vet ./internal/app ./ui/floating` 通过。已查看快捷键卡片和设备提示与字幕共存的渲染截图。未调用真实模型，未进行真实 Fn 录音或外部插入回归。

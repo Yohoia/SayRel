@@ -11,6 +11,7 @@ import (
 func (a *App) View(c *ui.Context) {
 	a.collectStatistics()
 	a.collectHistoryActions()
+	a.collectProviderResults()
 	c.SetTheme(Theme(c.Theme().Dark))
 	p := paletteFor(c.Theme().Dark)
 	if a.micTesting && a.micLevelFn != nil {
@@ -21,6 +22,7 @@ func (a *App) View(c *ui.Context) {
 		a.onboardingPage(c, p)
 		a.microphoneDialog(c, p)
 		a.guideShortcutDialog(c, p)
+		a.toastViewport(c)
 		return
 	}
 
@@ -44,6 +46,7 @@ func (a *App) View(c *ui.Context) {
 	a.answerDialogView(c, p)
 	a.historyDetails(c, p)
 	a.confirmationDialog(c, p)
+	a.toastViewport(c)
 }
 
 // sidebar is the Vf1 drawer: an 8px gutter around a rounded card on

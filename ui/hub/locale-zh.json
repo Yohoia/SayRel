@@ -87,5 +87,18 @@
   "The original input or selection changed. Copy the result when ready.": "原输入框或选区已变化，未自动插入。您可以复制结果。",
   "The original input is unavailable or read-only. Copy the result when ready.": "原输入框不可用或为只读，未自动插入。您可以复制结果。",
   "Text refinement failed. Your original transcript is available. Retry refinement to open the revised text in a card.": "润写失败，已保留原始转写。重新润写后，结果将在卡片中显示。",
-  "Could not read your dictionary. Please try again.": "无法读取词典，请重试。"
+  "Could not read your dictionary. Please try again.": "无法读取词典，请重试。",
+  "显示凭据": "显示凭据",
+  "隐藏凭据": "隐藏凭据",
+  "保存成功": "保存成功",
+  "模型已添加": "模型已添加",
+  "模型已移除": "模型已移除",
+  "模型已加载": "模型已加载",
+  "导入成功": "导入成功",
+  "已删除": "已删除",
+  "已移除": "已移除",
+  "已清空": "已清空",
+  "显示实时转写": "显示实时转写",
+  "在悬浮条上方预览最近两行文字。需要模型支持实时转写；不影响识别、润写和插入。": "在悬浮条上方预览最近两行文字。需要模型支持实时转写；不影响识别、润写和插入。",
+  "显示实时转写开关": "显示实时转写开关"
 }

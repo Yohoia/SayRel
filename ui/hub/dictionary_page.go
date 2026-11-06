@@ -185,14 +185,17 @@ func (a *App) wordEditor(c *ui.Context, p palette) {
 			if pillButton(c, p, "word-save", action, true).Disabled(strings.TrimSpace(a.wordDraft) == "").Clicked() || input.Submitted() {
 				if textutil.UTF16Len(strings.TrimSpace(a.wordDraft)) > 100 {
 					a.wordError = "名称超过了长度限制。"
+					a.ShowToast(a.wordError, ToastError)
 					return
 				}
 				if strings.TrimSpace(a.wordDraft) == "" {
 					a.wordError = "请输入词汇。"
+					a.ShowToast(a.wordError, ToastError)
 					return
 				}
 				if a.library == nil {
 					a.wordError = "词典不可用，请重试。"
+					a.ShowToast(a.wordError, ToastError)
 					return
 				}
 				var err error
@@ -203,10 +206,12 @@ func (a *App) wordEditor(c *ui.Context, p palette) {
 				}
 				if err != nil {
 					a.wordError = err.Error()
+					a.ShowToast(a.wordError, ToastError)
 					return
 				}
 				a.wordDialog = false
 				a.refreshLibrary()
+				a.ShowToast("保存成功", ToastSuccess)
 			}
 		})
 	})

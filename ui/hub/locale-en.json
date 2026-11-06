@@ -349,5 +349,17 @@
   "请先配置并选择 DeepSeek 润写模型，再启用 DeepSeek 网页检索。": "Configure and select a DeepSeek writing model before enabling DeepSeek web search.",
   "复制答案": "Copy answer",
   "复制提问": "Copy question",
-  "关闭答案": "Close answer"
+  "关闭答案": "Close answer",
+  "显示凭据": "Show credentials",
+  "保存成功": "Saved successfully",
+  "模型已添加": "Model added",
+  "模型已移除": "Model removed",
+  "模型已加载": "Models loaded",
+  "导入成功": "Imported successfully",
+  "已删除": "Deleted",
+  "已移除": "Removed",
+  "已清空": "Cleared",
+  "显示实时转写": "Show live transcript",
+  "在悬浮条上方预览最近两行文字。需要模型支持实时转写；不影响识别、润写和插入。": "Preview the latest two lines above the floating bar. Requires a live transcription model; recognition, refinement and insertion are unaffected.",
+  "显示实时转写开关": "Show live transcript switch"
 }

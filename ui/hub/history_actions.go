@@ -149,6 +149,13 @@ func (a *App) collectHistoryActions() {
 				}
 			}
 		}
+		if !result.canceled && a.historyWork.message != "" {
+			kind := ToastSuccess
+			if a.historyWork.err {
+				kind = ToastError
+			}
+			a.ShowToast(a.historyWork.message, kind)
+		}
 	default:
 	}
 }

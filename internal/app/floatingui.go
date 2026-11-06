@@ -297,6 +297,7 @@ func (f *floatingUI) showStarting() {
 	f.gen.Add(1)
 	f.set(func(b *floating.Bar) {
 		b.Status = floating.StatusStartingMicrophone
+		b.MicrophoneDevice = ""
 		b.Countdown = ""
 		b.Progress = 0
 		b.Bars = nil
@@ -406,6 +407,12 @@ func (f *floatingUI) collapseWhenIdle() {
 			f.setExpanded(false)
 		}
 	})
+}
+
+// setLiveTranscript changes presentation only. Partial results continue to
+// arrive while hidden, so enabling the preview during recording is immediate.
+func (f *floatingUI) setLiveTranscript(enabled bool) {
+	f.set(func(b *floating.Bar) { b.ShowLiveTranscript = enabled })
 }
 
 // setPartial stores the display-ready live transcript, keeping the last 240

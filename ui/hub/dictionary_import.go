@@ -99,6 +99,7 @@ func (a *App) dictionaryImport(c *ui.Context, p palette) {
 			a.importPicking = false
 			if result.err != nil {
 				a.wordError = result.err.Error()
+				a.ShowToast(a.wordError, ToastError)
 			} else if result.name != "" {
 				a.wordDialog = false
 				a.importName = result.name
@@ -144,11 +145,13 @@ func (a *App) dictionaryImport(c *ui.Context, p palette) {
 func (a *App) submitDictionaryImport() {
 	if a.library == nil {
 		a.importError = "词典不可用，请重试。"
+		a.ShowToast(a.importError, ToastError)
 		return
 	}
 	for len(a.importWords) > 0 {
 		if _, err := a.library.AddDictionary(context.Background(), a.importWords[0], "csv", nil); err != nil {
 			a.importError = err.Error()
+			a.ShowToast(a.importError, ToastError)
 			a.refreshLibrary()
 			return
 		}
@@ -156,4 +159,5 @@ func (a *App) submitDictionaryImport() {
 	}
 	a.importDialog = false
 	a.refreshLibrary()
+	a.ShowToast("导入成功", ToastSuccess)
 }

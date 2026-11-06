@@ -12,6 +12,7 @@
 | `internal/app/app_platform.go` | 外观、麦克风设备列表与托盘菜单 |
 | `internal/app/app_adapters.go` | 原生插入及录音文件存储适配 |
 | `internal/app/recording_controller.go` | 快捷键、麦克风和悬浮条的会话控制 |
+| `internal/app/permissions.go` | 持续刷新真实权限，按授权变化恢复/停止键盘监听 |
 | `internal/app/shortcuts.go` | 快捷键配置与模式映射 |
 | `internal/app/credentials.go` | 旧凭据只读迁移和凭据不可用状态 |
 | `internal/app/answer_window.go`、`internal/app/floatingui.go` | 答案窗口、悬浮窗口的原生生命周期 |

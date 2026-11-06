@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
@@ -174,6 +175,7 @@ func initializeApplication(icons Icons) {
 	})
 	hubApp.SetVersion(mygo.App.Version())
 	hubApp.SetOnCheckUpdates(func() { updater.CheckForUpdates() })
+	var floatUI *floatingUI
 	hubApp.SetOnChange(func(v hub.SettingsView) error {
 		next := settingsStore.Get()
 		next.AppearancePreference = settings.ColorMode(v.Appearance)
@@ -225,6 +227,9 @@ func initializeApplication(icons Icons) {
 			}
 		}
 		cfg = next
+		if floatUI != nil {
+			floatUI.setLiveTranscript(next.ShowLiveTranscript)
+		}
 		applyAppearance(next.AppearancePreference)
 		mygo.App.SetLocale(next.Language)
 		if err := native.UpdateTargetShortcuts(shortcutTargets(next)); err != nil {
@@ -261,6 +266,15 @@ func initializeApplication(icons Icons) {
 	})
 	hubApp.SetMicLevelFn(native.AudioLevel)
 	hubApp.SetOnRefreshMicDevices(func() { hubApp.SetMicDevices(loadMicDevices()) })
+	permissions := &permissionMonitor{
+		read: func() permissionState {
+			return permissionState{microphone: native.AudioPermissionStatus() == 1, accessibility: native.AccessibilityPermission(false)}
+		},
+		publish:       func(state permissionState) { hubApp.RefreshPermissions(state.microphone, state.accessibility) },
+		startKeyboard: native.KeyboardStart,
+		stopKeyboard:  native.KeyboardStop,
+		resetKeyboard: func() { native.ResetPressingKeycodes() },
+	}
 
 	// Typeless hub window: 1080×750 (hub.WindowSize). Its minimum is the
 	// 210 sidebar plus the 540 main pane, by the same window height ratio.
@@ -287,7 +301,7 @@ func initializeApplication(icons Icons) {
 	hubWin.OnBlur(func() { mygo.RunOnMain(func() { hubApp.CancelShortcutCapture(); hubApp.BlurGuide() }) })
 	hubWin.OnFocus(func() {
 		mygo.RunOnMain(func() {
-			hubApp.RefreshPermissions(native.AudioPermissionStatus() == 1, native.AccessibilityPermission(false))
+			permissions.refresh()
 			hubApp.ResumeGuide()
 		})
 	})
@@ -364,7 +378,7 @@ func initializeApplication(icons Icons) {
 		micDevice:     func() string { return settingsStore.Get().MicDevice },
 		feedback:      newRecordingFeedback(), feedbackConfig: settingsStore.Get,
 	}
-	floatUI := newFloatingUI(floatingActions{
+	floatUI = newFloatingUI(floatingActions{
 		start:  func() { controller.start(true) },
 		cancel: controller.cancel,
 		finish: controller.finish,
@@ -374,7 +388,15 @@ func initializeApplication(icons Icons) {
 		},
 		microphone: func() { mygo.RunOnMain(hubApp.OpenMicrophoneSettings) },
 	})
+	floatUI.setLiveTranscript(cfg.ShowLiveTranscript)
 	controller.floatUI = floatUI
+	var microphoneHint microphoneNotice
+	controller.onMicrophoneStarted = func(device string) {
+		devices, _ := loadMicDevices()
+		if label := microphoneHint.started(device, devices); label != "" {
+			floatUI.set(func(b *floating.Bar) { b.ShowMicrophoneNotice(label, time.Now()) })
+		}
+	}
 	hubApp.SetGuideActions(hub.GuideActions{
 		Scope: func(target *recording.PracticeTarget, blocked bool) error {
 			old := machine.PracticeTarget()
@@ -398,7 +420,7 @@ func initializeApplication(icons Icons) {
 			go func() {
 				native.AudioRequestPermission()
 				mygo.RunOnMain(func() {
-					hubApp.RefreshPermissions(native.AudioPermissionStatus() == 1, native.AccessibilityPermission(false))
+					permissions.refresh()
 					hubApp.ResumeGuide()
 				})
 			}()
@@ -432,7 +454,7 @@ func initializeApplication(icons Icons) {
 		floatUI.alertActive.Store(mode == recording.ModeTranslation || mode == recording.ModeAskAnything || mode == recording.ModeVoiceCommand)
 		floatUI.set(func(b *floating.Bar) {
 			b.Mode = string(mode)
-			b.Shortcuts = [3]string{s.Shortcut.Accelerator, s.TranslationShortcut.Accelerator, s.AskAnythingShortcut.Accelerator}
+			b.Shortcuts = floatingShortcuts(s)
 			b.SetLanguages(langs, s.TranslationTargetLanguage, func(code string) error {
 				next := settingsStore.Get()
 				next.TranslationTargetLanguage = code
@@ -494,7 +516,7 @@ func initializeApplication(icons Icons) {
 	activeCombination, activeSessionID := "", ""
 	activeStyle := settings.ShortcutStyleToggle
 	ignored := false
-	unsub := native.KeyboardOnKey(func(e native.KeyEvent) {
+	handleShortcut := func(e native.KeyEvent) {
 		if e.Capture {
 			// The helper reports the held set on every press and once
 			// more when the first key lifts; yo commits on that release.
@@ -586,6 +608,11 @@ func initializeApplication(icons Icons) {
 		if binding.Style == settings.ShortcutStyleHold {
 			controller.stopLongPress()
 		}
+	}
+	// The original renderer/hotkeys.ts serializes releases and hold timers
+	// on its event loop. Preserve that ordering on the native UI thread.
+	unsub := native.KeyboardOnKey(func(e native.KeyEvent) {
+		mygo.RunOnMain(func() { handleShortcut(e) })
 	})
 	// Match SayRel's before-quit cleanup: detach the Go listener before
 	// stopping the native monitor, which can emit a final cancelled key.
@@ -593,10 +620,18 @@ func initializeApplication(icons Icons) {
 		unsub()
 		native.KeyboardStop()
 	})
+	permissionContext, stopPermissions := context.WithCancel(context.Background())
+	permissionTicks := time.NewTicker(time.Second)
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+		stopPermissions()
+		permissionTicks.Stop()
+	})
 
 	if err := native.KeyboardStart(); err != nil {
 		log.Println("keyboard:", err)
 	}
+	permissions.refresh()
+	permissions.watch(permissionContext, permissionTicks.C, mygo.RunOnMain)
 	// Typeless's lite setup is also used when permissions are missing.
 	if !cfg.OnboardingCompleted || native.AudioPermissionStatus() != 1 || !native.AccessibilityPermission(false) {
 		step := 0

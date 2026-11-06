@@ -21,6 +21,8 @@ type providerResult struct {
 	message    string
 	err        error
 	models     []string
+	fetched    bool
+	kind       ToastKind
 }
 
 func (a *App) SetUnavailableProviders(ids []string) { a.unavailableProviders = slices.Clone(ids) }
@@ -175,21 +177,31 @@ func (a *App) openProvider(profile providers.Profile, model string) {
 	a.providerTesting = false
 }
 
-func (a *App) providerEditor(c *ui.Context, p palette) {
-	if a.providerResults != nil {
+func (a *App) collectProviderResults() {
+	if a.providerResults == nil {
+		return
+	}
+	for {
 		select {
-		case result := <-a.providerResults:
-			if result.generation == a.providerGeneration {
+		case result, ok := <-a.providerResults:
+			if !ok {
+				a.providerResults = nil
+				return
+			}
+			if a.providerDialog && result.generation == a.providerGeneration {
 				a.providerTesting = false
-				a.providerError = result.message
-				if result.models != nil {
+				message, kind := result.message, result.kind
+				a.providerError = ""
+				if result.err == nil && (result.fetched || result.models != nil) {
 					for _, model := range result.models {
 						if !slices.Contains(a.providerDraft.Models, model) {
 							a.providerDraft.Models = append(a.providerDraft.Models, model)
 						}
 					}
 					if len(result.models) == 0 {
-						a.providerError = "服务商未返回可用模型。"
+						message, kind = "服务商未返回可用模型。", ToastInfo
+					} else {
+						message, kind = "模型已加载", ToastSuccess
 					}
 					if len(a.providerDraft.Models) > 200 {
 						a.providerDraft.Models = a.providerDraft.Models[:200]
@@ -203,11 +215,20 @@ func (a *App) providerEditor(c *ui.Context, p palette) {
 				}
 				if result.err != nil {
 					a.providerError = result.err.Error()
+					message, kind = result.err.Error(), ToastError
 				}
+				if kind == ToastError {
+					a.providerError = message
+				}
+				a.ShowToast(message, kind)
 			}
 		default:
+			return
 		}
 	}
+}
+
+func (a *App) providerEditor(c *ui.Context, p palette) {
 	before := a.providerDraft
 	before.Models = slices.Clone(before.Models)
 	beforeModel, beforeInput := a.providerModel, a.providerModelInput
@@ -304,20 +325,10 @@ func (a *App) providerEditor(c *ui.Context, p palette) {
 						}
 						if draft.Protocol == "volcengine-asr" && a.providerVolcLegacy {
 							providerField(c, "provider-appid", "App ID", &draft.AppID, false)
-							providerField(c, "provider-token", "Access Token", &draft.AccessToken, !a.providerShowSecret)
+							a.providerSecretField(c, p, "provider-token", "Access Token", &draft.AccessToken, preset)
 						} else {
-							providerField(c, "provider-key", "API Key / Access Token", &draft.APIKey, !a.providerShowSecret)
+							a.providerSecretField(c, p, "provider-key", "API Key / Access Token", &draft.APIKey, preset)
 						}
-						ui.Row(c).Justify(ui.SpaceBetween).Children(func() {
-							if preset != nil && preset.HelpURL != "" {
-								if providerButton(c, "provider-key-help", "获取 API Key ↗", false).Height(28).Padding(0, 6).BorderWidth(0).Clicked() {
-									c.OpenURL(preset.HelpURL)
-								}
-							}
-							if providerButton(c, "provider-reveal", "显示/隐藏凭据", false).Height(28).Padding(0, 6).BorderWidth(0).Clicked() {
-								a.providerShowSecret = !a.providerShowSecret
-							}
-						})
 						if draft.Protocol == "volcengine-asr" {
 							providerField(c, "provider-resource", "Resource ID", &draft.ResourceID, false)
 						}
@@ -369,7 +380,7 @@ func (a *App) providerEditor(c *ui.Context, p palette) {
 								}
 							}
 							if preset != nil && preset.DocsURL != "" {
-								if providerButton(c, "provider-docs", "模型文档 ↗", false).Height(28).Padding(0, 6).BorderWidth(0).Clicked() {
+								if providerInlineLink(c, p, "provider-docs", "模型文档 ↗").Clicked() {
 									c.OpenURL(preset.DocsURL)
 								}
 							}
@@ -382,6 +393,7 @@ func (a *App) providerEditor(c *ui.Context, p palette) {
 										if a.providerModel == "" {
 											a.providerModel = model
 										}
+										a.ShowToast("模型已添加", ToastSuccess)
 									}
 								}
 							}
@@ -391,7 +403,7 @@ func (a *App) providerEditor(c *ui.Context, p palette) {
 						}
 
 						for _, model := range slices.Clone(draft.Models) {
-							ui.Row(c).Radius(10).Border(1, p.borderThin).Children(func() {
+							ui.Row(c).Radius(10).Border(1, p.borderThin).Padding(0, 8, 0, 0).AlignItems(ui.Center).Children(func() {
 								b := ui.ButtonBase(c.Key("model-" + model)).Grow(1).Padding(12).Gap(10).Label(localized(c, model)).Justify(ui.Start)
 								b.Children(func() {
 									dot := ui.Box(c).Size(16, 16).Radius(8).Border(1, p.borderThin).Center()
@@ -412,6 +424,7 @@ func (a *App) providerEditor(c *ui.Context, p palette) {
 											a.providerModel = draft.Models[0]
 										}
 									}
+									a.ShowToast("模型已移除", ToastSuccess)
 								}
 							})
 						}
@@ -424,15 +437,15 @@ func (a *App) providerEditor(c *ui.Context, p palette) {
 							if providerButton(c, "model-add", "添加模型", false).Clicked() || input.Submitted() {
 								model := strings.TrimSpace(a.providerModelInput)
 								if utf8.RuneCountInString(model) > 200 || model == "" {
-									a.providerError = "请输入 1–200 个字符的模型 ID。"
+									a.providerFailure("请输入 1–200 个字符的模型 ID。")
 									return
 								}
 								if slices.Contains(draft.Models, model) {
-									a.providerError = "此模型 ID 已存在。"
+									a.providerFailure("此模型 ID 已存在。")
 									return
 								}
 								if len(draft.Models) >= 200 {
-									a.providerError = "最多可添加 200 个模型。"
+									a.providerFailure("最多可添加 200 个模型。")
 									return
 								}
 								if model != "" {
@@ -442,6 +455,7 @@ func (a *App) providerEditor(c *ui.Context, p palette) {
 									}
 								}
 								a.providerModelInput = ""
+								a.ShowToast("模型已添加", ToastSuccess)
 							}
 						})
 					})
@@ -548,12 +562,12 @@ func (a *App) saveProvider() {
 	draft.PreferredModel = a.providerModel
 	validated, err := providers.ValidateProfile(draft, true)
 	if err != nil {
-		a.providerError = err.Error()
+		a.providerFailure(err.Error())
 		return
 	}
 	draft = validated
 	if a.providerModel == "" || !slices.Contains(draft.Models, a.providerModel) {
-		a.providerError = "请选择模型。"
+		a.providerFailure("请选择模型。")
 		return
 	}
 	state := a.providers
@@ -582,11 +596,11 @@ func (a *App) saveProvider() {
 		}
 	}
 	if a.onSaveProviders == nil {
-		a.providerError = "服务商配置不可用。"
+		a.providerFailure("服务商配置不可用。")
 		return
 	}
 	if err := a.onSaveProviders(state); err != nil {
-		a.providerError = err.Error()
+		a.providerFailure(err.Error())
 		return
 	}
 	a.providers = state
@@ -596,16 +610,22 @@ func (a *App) saveProvider() {
 	a.providerModelInput = ""
 	a.providerDialog = false
 	a.providerGeneration++
+	a.ShowToast("保存成功", ToastSuccess)
+}
+
+func (a *App) providerFailure(message string) {
+	a.providerError = message
+	a.ShowToast(message, ToastError)
 }
 
 func (a *App) testProvider() {
 	profile, err := providers.ValidateProfile(a.providerDraft, true)
 	if err != nil {
-		a.providerError = err.Error()
+		a.providerFailure(err.Error())
 		return
 	}
 	if issue := providers.ProviderConfigurationIssue(profile); issue != "" {
-		a.providerError = issue
+		a.providerFailure(issue)
 		return
 	}
 
@@ -621,12 +641,13 @@ func (a *App) testProvider() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		result := providers.TestProvider(ctx, profile, model)
-		message := result.Message
+		message, kind := result.Message, ToastError
 		if result.OK {
 			message = fmt.Sprintf("连接成功 · %d ms", result.LatencyMs)
+			kind = ToastSuccess
 		}
 		select {
-		case results <- providerResult{generation: generation, message: message}:
+		case results <- providerResult{generation: generation, message: message, kind: kind}:
 		default:
 		}
 		if a.win != nil {
@@ -638,11 +659,11 @@ func (a *App) testProvider() {
 func (a *App) fetchProviderModels() {
 	profile, err := providers.ValidateProfile(a.providerDraft, false)
 	if err != nil {
-		a.providerError = err.Error()
+		a.providerFailure(err.Error())
 		return
 	}
 	if issue := providers.ModelsConfigurationIssue(profile); issue != "" {
-		a.providerError = issue
+		a.providerFailure(issue)
 		return
 	}
 
@@ -657,7 +678,7 @@ func (a *App) fetchProviderModels() {
 	go func() {
 		models, err := providers.ListProviderModels(context.Background(), profile)
 		select {
-		case results <- providerResult{generation: generation, models: models, err: err}:
+		case results <- providerResult{generation: generation, models: models, err: err, fetched: true}:
 		default:
 		}
 		if a.win != nil {

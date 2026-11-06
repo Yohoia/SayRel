@@ -65,3 +65,15 @@ GOCACHE=/private/tmp/mygo-sayrel-gocache go test -race ./... -count=1
 ## 网页检索阶段（2026-11-06）
 
 按用户选择继续跳过外部应用实机回归，推进答案卡联网功能。当前 DeepSeek Flash 已通过同厂商 Search API 的公开查询联调，引用卡片与配置页完成离屏 UI 交互和截图检查，详见[网页功能记录](web-actions.md)。这些证据不替代麦克风、外部应用焦点或文本插入验收。未改变正式设置中的网页检索开关。
+
+## 2026-11-06：引导页授权刷新修复
+
+复现：系统“设备控制和数据访问”中 SayRel Dev 已开启，但引导页仍有辅助功能“允许”按钮，且“继续”禁用。返回并点击应用窗口仍未恢复。
+
+对照 Typeless `JIU9bOLS.mjs` 的 m1（每 1000 ms 检查权限）、主进程 `main.index.deobf.js:20479` 的授权变化监听，以及 SayRel onboarding 的 1 秒刷新和 `system.ts` 的键盘恢复逻辑，补充 `internal/app/permissions.go`：在主线程定期读取真实权限，发生变化时刷新界面；辅助功能从未授权变为已授权时重启键盘监听，撤销时停止。退出时停止轮询并丢弃已排队的刷新，避免退出后重启监听。
+
+自动回归 `TestPermissionGrantUpdatesOnboardingWithoutFocus` 用真实引导视图验证无焦点事件时授权按钮消失、继续可用、监听恢复、撤销及退出时的排队回调；全量测试、应用包竞态检查和 go vet 通过。
+
+同时确认 mygo dev 默认临时签名的指定要求仅包含当前二进制 cdhash；改用本机已有 `SayRel Local Signing` 后，指定要求稳定为应用 identifier 与证书指纹。后续开发启动命令使用 `go tool mygo dev -sign 'SayRel Local Signing'`。不更改系统信任策略，不自动把界面标为已授权。
+
+实机复核：用户明确允许重新授予当前开发版辅助功能权限，并亲自完成触控 ID 验证后，通过系统设置添加当前 `.mygo/dev/darwin-arm64/SayRel Dev.app`，确认开关开启。引导页的辅助功能“允许”按钮已消失，随后实际窗口显示首页。本轮未重做外部应用插入或主动录音测试。

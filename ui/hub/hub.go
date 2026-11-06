@@ -180,6 +180,7 @@ type App struct {
 	providerTesting          bool
 	providerGeneration       int
 	providerResults          chan providerResult
+	toastRequests            []ui.Toast
 }
 
 // NewApp returns a hub state on its home page, the default route qB[0].

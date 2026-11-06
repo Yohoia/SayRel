@@ -34,7 +34,7 @@ func TestShowTranscriptGating(t *testing.T) {
 		{" 你好 ", StatusIdleHidden, false},
 	}
 	for _, tc := range cases {
-		bar := &Bar{Partial: tc.partial, Status: tc.status}
+		bar := &Bar{Partial: tc.partial, Status: tc.status, ShowLiveTranscript: true}
 		if got := bar.showTranscript(); got != tc.want {
 			t.Errorf("showTranscript(partial=%q status=%q) = %v, want %v", tc.partial, tc.status, got, tc.want)
 		}

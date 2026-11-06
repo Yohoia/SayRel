@@ -78,9 +78,11 @@ export GOCACHE=/private/tmp/mygo-sayrel-gocache
 # 编译 Swift 原生能力层
 bash native/build.sh
 
-# 启动开发模式
-go tool mygo dev
+# 启动开发模式（使用本机已有的固定签名）
+go tool mygo dev -sign 'SayRel Local Signing'
 ```
+
+`SayRel Local Signing` 是本项目开发机已有的证书；其他电脑请通过 `-sign` 指定自己的固定签名。mygo 开发模式默认使用临时签名，重编译后旧权限可能失效，即使系统设置仍显示开关已开启。日常验证录音与快捷键时，请保持使用同一签名。
 
 首次使用时：
 

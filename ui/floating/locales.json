@@ -123,7 +123,8 @@
     "language_selector__option__yo": "Yoruba",
     "language_selector__option__zh_cn": "Simplified Chinese (Mainland China)",
     "language_selector__option__zh_hk": "Traditional Chinese (Hong Kong)",
-    "language_selector__option__zh_tw": "Traditional Chinese (Taiwan)"
+    "language_selector__option__zh_tw": "Traditional Chinese (Taiwan)",
+    "floating_bar__alert__microphone_device_info__using": "Using "
   },
   "zh-CN": {
     "floating_bar__alert__ask_anything__title": "询问任何问题",
@@ -280,6 +281,7 @@
     "Off": "关闭",
     "Dismiss": "忽略",
     "Close": "关闭",
-    "Retry": "重试"
+    "Retry": "重试",
+    "floating_bar__alert__microphone_device_info__using": "使用中"
   }
 }

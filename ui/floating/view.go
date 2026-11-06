@@ -20,6 +20,8 @@ type Bar struct {
 	Progress                            float64
 	Bars                                []float32
 	Partial                             string
+	ShowLiveTranscript                  bool
+	MicrophoneDevice                    string
 	Issue                               *Issue
 	ActionBusy                          bool
 	ActionError                         string
@@ -33,6 +35,8 @@ type Bar struct {
 	onAddLanguage                       func()
 	languageOpen                        bool
 	translationWidth, translationOffset float32
+	transcript                          transcriptLayout
+	microphoneNoticeUntil               time.Time
 
 	onAction    func()
 	onDismiss   func()
@@ -114,6 +118,10 @@ func (b *Bar) View(c *ui.Context) {
 		if b.Status == StatusLongPressing {
 			b.longPressBubble(c)
 		}
+		b.microphoneNotice(c)
+		if b.showTranscript() {
+			b.liveTranscript(c)
+		}
 		if b.recordingModeVisible() {
 			b.modeIndicator(c)
 		}
@@ -170,7 +178,7 @@ func (b *Bar) View(c *ui.Context) {
 // showTranscript mirrors the original LiveTranscript mount condition:
 // non-empty partial text during recording, hands-free and dictating phases.
 func (b *Bar) showTranscript() bool {
-	if strings.TrimSpace(b.Partial) == "" {
+	if !b.ShowLiveTranscript || strings.TrimSpace(b.Partial) == "" {
 		return false
 	}
 	switch b.Status {
@@ -181,16 +189,8 @@ func (b *Bar) showTranscript() bool {
 	}
 }
 
-const (
-	transcriptWidth  = 360
-	transcriptHeight = 28
-	transcriptFade   = 30
-	transcriptFont   = 15
-	transcriptMargin = 16
-)
-
-// longPressBubble mirrors the long-pressing status bubble from App.tsx:
-// a paper card above the (hidden) capsule prompting tap-to-start/tap-to-stop.
+// DOsqn1Op.js Co(): shortcut reference above the hidden capsule, kept
+// visible until the held shortcut is released (BHIm7wKJ long_pressing).
 func (b *Bar) longPressBubble(c *ui.Context) {
 	card := ui.Column(c).Width(400).MinWidth(360).MaxWidth(440).Margin(0, 0, 14, 0).Padding(8).Radius(8).Border(1, alertBorder).Background(longPressBackground).
 		Shadow(0, 0, 20, 0, ui.RGBA(17, 17, 17, 0.15)).Shadow(0, 25, 30, 0, ui.RGBA(17, 17, 17, 0.25))
@@ -206,13 +206,18 @@ func (b *Bar) longPressBubble(c *ui.Context) {
 				ui.Text(c, ft(c, "floating_bar__alert__do_not_hold_just_press__desc_suffix")).FontSize(14).FixedLineHeight(22).TextColor(longPressForeground.Alpha(.7))
 			})
 			ui.Column(c).FillWidth().Border(1, alertBorder).Radius(8).Clip().Background(ui.RGBA(119, 119, 119, .1)).Children(func() {
+				rows := 0
 				for i, key := range []string{"dictate", "translate", "ask_anything"} {
-					ui.Row(c).FillWidth().BorderWidth(float32(min(i, 1)), 0, 0, 0).BorderColor(alertBorder).Children(func() {
+					if b.Shortcuts[i] == "" {
+						continue
+					}
+					ui.Row(c).FillWidth().BorderWidth(float32(min(rows, 1)), 0, 0, 0).BorderColor(alertBorder).Children(func() {
 						ui.Box(c).Width(138).Padding(8, 12).Children(func() {
 							ui.Text(c, ft(c, "floating_bar__alert__do_not_hold_just_press__table_"+key)).FontSize(14).FontWeight(500).TextColor(alertDescription)
 						})
 						ui.Row(c).Grow(1).Padding(8, 12).BorderWidth(0, 0, 0, 1).BorderColor(alertBorder).Children(func() { shortcutCaps(c, b.Shortcuts[i]) })
 					})
+					rows++
 				}
 			})
 		})

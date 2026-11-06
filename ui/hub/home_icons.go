@@ -19,10 +19,19 @@ var homeStatSVGs embed.FS
 
 var homeStatIcons = loadHomeStatIcons()
 
-//go:embed assets/settings-*.svg assets/preset-*.svg
+//go:embed assets/settings-*.svg assets/preset-*.svg assets/provider-eye*.svg assets/toast-*.svg
 var supplementalSVGs embed.FS
 
 func init() {
+	// Original SayRel Providers.tsx MUI VisibilityOutlined/VisibilityOffOutlined;
+	// Typeless D03Xuq2V.js CustomSnackbar's success/error/info glyphs.
+	for _, name := range []string{"provider-eye", "provider-eye-off", "toast-success", "toast-error", "toast-info"} {
+		data, err := supplementalSVGs.ReadFile("assets/" + name + ".svg")
+		if err != nil {
+			panic(err)
+		}
+		referenceIcons[name] = ui.MustParseSVG(data)
+	}
 	for _, name := range []string{"language", "hotkeys", "system", "audio", "chevron-down"} {
 		data, err := supplementalSVGs.ReadFile("assets/settings-" + name + ".svg")
 		if err != nil {

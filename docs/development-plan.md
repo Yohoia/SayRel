@@ -122,7 +122,7 @@ SayRel 加载 Swift dylib 的方式和 mygo-cloudmusic 加载 sherpa-onnx 一样
 mygo-SayRel/
 ├── main.go                  # 嵌入图标并调用 internal/app.Run
 ├── internal/
-│   ├── app/                 # 应用实现、6 个回归测试文件、嵌入提示音
+│   ├── app/                 # 应用实现、回归测试、嵌入提示音
 │   ├── recording/           # 录音状态机
 │   ├── flow/                # 转写、润写与结果处理流程
 │   └── ...                  # 协议、存储、上下文与检索

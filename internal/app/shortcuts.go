@@ -41,3 +41,14 @@ func shortcutTargets(s settings.Settings) []string {
 	}
 	return values
 }
+
+// Typeless De() uses the first enabled binding, omitting disabled features.
+func floatingShortcuts(s settings.Settings) [3]string {
+	var shortcuts [3]string
+	for i, key := range []string{"shortcut", "translationShortcut", "askAnythingShortcut"} {
+		if values := settings.Accelerators(s, key); len(values) > 0 {
+			shortcuts[i] = values[0]
+		}
+	}
+	return shortcuts
+}

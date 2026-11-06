@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/yohoia/mygo-sayrel/internal/recording"
 	"github.com/yohoia/mygo-sayrel/internal/settings"
 	"github.com/yohoia/mygo-sayrel/native"
@@ -39,21 +40,21 @@ func recordingIssueToFloating(in *recording.Issue) *floating.Issue {
 // cancel/finish actions). It owns the native microphone and the machine's
 // stop acknowledgement, exactly like the original renderer session controller.
 type recordingController struct {
-	machine           *recording.Machine
-	floatUI           *floatingUI
-	micDevice         func() string
-	feedback          *recordingFeedback
-	feedbackConfig    func() settings.Settings
-	onResult          func(*recording.Result, uint64)
-	configureFloating func(recording.Mode)
-	beforeCapture     func()
-	generation        atomic.Uint64
+	machine             *recording.Machine
+	floatUI             *floatingUI
+	micDevice           func() string
+	feedback            *recordingFeedback
+	feedbackConfig      func() settings.Settings
+	onResult            func(*recording.Result, uint64)
+	configureFloating   func(recording.Mode)
+	beforeCapture       func()
+	onMicrophoneStarted func(string)
+	generation          atomic.Uint64
 
 	sessionMu sync.Mutex
 	sessionID string
 
-	longPressMu    sync.Mutex
-	longPressTimer *time.Timer
+	longPress shortcutHold
 }
 
 // start begins a session. handsFree mirrors the original START event
@@ -63,6 +64,7 @@ func (rc *recordingController) start(handsFree bool) {
 }
 
 func (rc *recordingController) startMode(mode recording.Mode, handsFree bool) {
+	pressedAt := time.Now()
 	// sessionController.sync opens audio only for a newly starting session.
 	// A rejected start must not reuse a saved/finishing session's ID.
 	id := rc.machine.Start(mode, handsFree)
@@ -101,39 +103,32 @@ func (rc *recordingController) startMode(mode recording.Mode, handsFree bool) {
 		rc.floatUI.showIssue(recordingIssueToFloating(rc.machine.State().Context.Issue))
 		return
 	}
+	if rc.onMicrophoneStarted != nil {
+		rc.onMicrophoneStarted(device)
+	}
 	rc.machine.MarkStreaming()
 	if rc.feedback != nil && rc.feedbackConfig != nil {
 		rc.feedback.Start(rc.feedbackConfig())
 	}
 	rc.floatUI.showRecording(handsFree)
 	if !handsFree {
-		rc.armLongPress()
+		rc.armLongPress(pressedAt)
 	}
 }
 
 // armLongPress mirrors the original 600ms native long-press timer: holding Fn
 // while starting/recording cancels the session and shows the long-press hint.
-func (rc *recordingController) armLongPress() {
-	rc.longPressMu.Lock()
-	defer rc.longPressMu.Unlock()
-	if rc.longPressTimer != nil {
-		rc.longPressTimer.Stop()
-	}
-	rc.longPressTimer = time.AfterFunc(600*time.Millisecond, func() {
-		rc.longPressMu.Lock()
-		rc.longPressTimer = nil
-		rc.longPressMu.Unlock()
-		rc.triggerLongPress()
+func (rc *recordingController) armLongPress(pressedAt time.Time) {
+	id := rc.machine.State().Context.SessionID
+	rc.longPress.arm(shortcutLongHold-time.Since(pressedAt), mygo.RunOnMain, func() {
+		if id != "" && rc.machine.State().Context.SessionID == id {
+			rc.triggerLongPress()
+		}
 	})
 }
 
 func (rc *recordingController) stopLongPress() {
-	rc.longPressMu.Lock()
-	if rc.longPressTimer != nil {
-		rc.longPressTimer.Stop()
-		rc.longPressTimer = nil
-	}
-	rc.longPressMu.Unlock()
+	rc.longPress.cancel()
 }
 
 func (rc *recordingController) triggerLongPress() {

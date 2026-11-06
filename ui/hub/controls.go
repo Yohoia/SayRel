@@ -100,11 +100,20 @@ func (a *App) confirmationDialog(c *ui.Context, p palette) {
 				if d.onConfirm != nil {
 					if err := d.onConfirm(); err != nil {
 						d.error = err.Error()
+						a.ShowToast(d.error, ToastError)
 						return
 					}
 				}
 				d.open = false
 				a.refreshLibrary()
+				switch d.action {
+				case "删除", "删除所有":
+					a.ShowToast("已删除", ToastSuccess)
+				case "移除":
+					a.ShowToast("已移除", ToastSuccess)
+				case "清空":
+					a.ShowToast("已清空", ToastSuccess)
+				}
 			}
 		})
 	})

@@ -190,6 +190,11 @@ func (a *App) settingsSection(c *ui.Context, p palette) {
 			row(c, p, "麦克风", "选择您首选的麦克风，以便SayRel捕捉您的声音。", func() { a.microphonePicker(c, p) })
 			a.switchRow(c, p, "sound", "交互声音", "为开始/停止等关键操作播放声音。", &a.settings.PlaySoundOnRecord, &changed)
 			a.switchRow(c, p, "mute", "语音输入时静音", "在语音输入时自动静音其他活动音频。", &a.settings.MuteWhileDictating, &changed)
+			row(c, p, "显示实时转写", "在悬浮条上方预览最近两行文字。需要模型支持实时转写；不影响识别、润写和插入。", func() {
+				if typelessSwitch(c, p, "sw-live-transcript", "显示实时转写开关", &a.settings.ShowLiveTranscript).Changed() {
+					changed = true
+				}
+			})
 		})
 		group(c, p, "system", "常规", func() {
 			row(c, p, "外观", "选择明亮模式或黑暗模式。", func() {
