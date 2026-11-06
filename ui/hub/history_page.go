@@ -217,7 +217,11 @@ func (a *App) historyRecord(c *ui.Context, p palette, r history.Record) {
 					if pillButton(c, p, "view-answer-"+r.ID, "查看答案", false).BorderWidth(0).Clicked() {
 						var meta history.Meta
 						_ = json.Unmarshal(r.ModeMeta, &meta)
-						a.answer = NewAnswerView(AnswerPayload{UserPrompt: meta.Transcript, Answer: r.RefinedText}, func() { a.answerDialog = false })
+						payload := AnswerPayload{UserPrompt: meta.Transcript, SelectedText: meta.SelectedText, Answer: r.RefinedText, Insertion: historyInsertion(meta.Insertion)}
+						if meta.AIResult != nil {
+							payload.WebMetadata = meta.AIResult.WebMetadata
+						}
+						a.answer = NewAnswerView(payload, func() { a.answerDialog = false })
 						a.answerDialog = true
 					}
 				}

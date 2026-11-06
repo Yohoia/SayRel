@@ -9,10 +9,16 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
+	"github.com/yohoia/mygo-sayrel/internal/grounding"
+	"github.com/yohoia/mygo-sayrel/internal/insertion"
 	"github.com/yohoia/mygo-sayrel/ui/brand"
 )
 
-type AnswerPayload struct{ UserPrompt, SelectedText, Answer string }
+type AnswerPayload struct {
+	UserPrompt, SelectedText, Answer string
+	WebMetadata                      *grounding.Metadata
+	Insertion                        *insertion.Outcome
+}
 type AnswerView struct {
 	payload                        AnswerPayload
 	close                          func()
@@ -25,6 +31,8 @@ type AnswerView struct {
 	headingMarkdown                [3]markdown.Options
 	measureHeadings                [3]markdown.Options
 	visibleAfter                   time.Time
+	citationExpanded               map[int]bool
+	citationMarkdown               markdown.Options
 }
 
 func NewAnswerView(payload AnswerPayload, close func()) *AnswerView {
@@ -37,6 +45,7 @@ func (a *AnswerView) SetPayload(payload AnswerPayload) {
 	a.promptCopiedUntil = time.Time{}
 	a.lastHeight = 0
 	a.visibleAfter = time.Time{}
+	a.citationExpanded = nil
 }
 func (a *AnswerView) SetOnHeight(fn func(float32)) { a.onHeight = fn }
 func (a *AnswerView) View(c *ui.Context) {
@@ -158,6 +167,9 @@ func (a *AnswerView) cardSurface(c *ui.Context, p palette, maxHeight float32, me
 				minimumAnswerHeight -= promptSurface.Bounds().H + 16
 			}
 			ui.Column(c).MinHeight(max(0, minimumAnswerHeight)).Grow(1).Shrink(0).Radius(12).Border(1, p.borderThin).Clip().Background(p.backgroundMain).Children(func() {
+				if message := insertion.StatusText(a.payload.Insertion); message != nil {
+					hubText(c, *message).Padding(12, 16).FontSize(13).FixedLineHeight(20).TextColor(p.errorMain).Wrap().BorderWidth(0, 0, 1, 0).BorderColor(p.borderThin)
+				}
 				ui.Row(c).Height(51).Shrink(0).AlignItems(ui.Center).Padding(12, 12, 12, 16).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(p.borderThin).Children(func() {
 					ui.Icon(c, answerSparkle).Size(14, 14).TextColor(p.textSecondary)
 					hubText(c, "回答").Grow(1).FontSize(16).FixedLineHeight(20).FontWeight(590).TextColor(p.textSecondary)
@@ -176,6 +188,13 @@ func (a *AnswerView) cardSurface(c *ui.Context, p palette, maxHeight float32, me
 					options, headings = &a.measureMarkdown, &a.measureHeadings
 				}
 				configureAnswerMarkdown(options, headings, p)
+				headingBlock := options.Block
+				options.Block = func(c *ui.Context, d *parser.Document, i int) bool {
+					if headingBlock(c, d, i) {
+						return true
+					}
+					return a.citationParagraph(c, p, d, i, options.Theme, measuring)
+				}
 				ui.Box(c).Padding(12, 16).Children(func() { markdown.View(c, a.payload.Answer, options) })
 			})
 		})

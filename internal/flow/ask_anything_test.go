@@ -15,6 +15,7 @@ import (
 	"github.com/yohoia/mygo-sayrel/internal/providers"
 	"github.com/yohoia/mygo-sayrel/internal/recording"
 	"github.com/yohoia/mygo-sayrel/internal/textutil"
+	"github.com/yohoia/mygo-sayrel/internal/webaction"
 )
 
 type askBackend struct {
@@ -43,7 +44,7 @@ func (b *askBackend) InsertText(text string) int32 {
 }
 
 func TestAskAnythingRoutesModelIntentAndProtectsTarget(t *testing.T) {
-	for _, scenario := range []string{"rewrite", "compose", "question", "read-only", "changed-focus", "changed-selection", "history-retry", "invalid-result"} {
+	for _, scenario := range []string{"rewrite", "compose", "question", "read-only", "changed-focus", "changed-selection", "history-retry", "external", "external-history", "invalid-result"} {
 		t.Run(scenario, func(t *testing.T) {
 			backend := &askBackend{fakeInsertBackend: fakeInsertBackend{available: true}, value: "前🙂旧文本后", target: "original", caret: 3, selection: 3, editable: scenario != "read-only"}
 			if scenario == "compose" {
@@ -52,7 +53,11 @@ func TestAskAnythingRoutesModelIntentAndProtectsTarget(t *testing.T) {
 			var requestMessages []providers.ChatMessage
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if !strings.HasSuffix(r.URL.Path, "chat/completions") {
-					json.NewEncoder(w).Encode(map[string]any{"output": map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": []any{map[string]any{"text": "请改写选文"}}}}}}})
+					spoken := "请改写选文"
+					if strings.HasPrefix(scenario, "external") {
+						spoken = "在YouTube搜索Go教程"
+					}
+					json.NewEncoder(w).Encode(map[string]any{"output": map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": []any{map[string]any{"text": spoken}}}}}}})
 					return
 				}
 				var body struct {
@@ -72,7 +77,12 @@ func TestAskAnythingRoutesModelIntentAndProtectsTarget(t *testing.T) {
 				if scenario == "question" {
 					delivery = "reply"
 				}
-				content, _ := json.Marshal(providers.AskResult{Delivery: delivery, Text: "新文本"})
+				answer := providers.AskResult{Delivery: delivery, Text: "新文本"}
+				if strings.HasPrefix(scenario, "external") {
+					answer.Delivery = "external"
+					answer.ExternalAction = &webaction.Action{Target: "https://www.youtube.com/results?search_query=Go%E6%95%99%E7%A8%8B"}
+				}
+				content, _ := json.Marshal(answer)
 				if scenario == "invalid-result" {
 					content = []byte("not a structured result")
 				}
@@ -93,7 +103,7 @@ func TestAskAnythingRoutesModelIntentAndProtectsTarget(t *testing.T) {
 				t.Fatal(err)
 			}
 			session := &recording.Session{ID: "ask", CapturedContext: pending}
-			if scenario == "history-retry" {
+			if scenario == "history-retry" || scenario == "external-history" {
 				session.HistoryRetry = true
 				// A retry must never insert even if a legacy caller supplies an origin.
 				repo := &askHistorySink{fakeHistorySink: hist}
@@ -120,6 +130,10 @@ func TestAskAnythingRoutesModelIntentAndProtectsTarget(t *testing.T) {
 				if result.Delivery != string(insertion.DeliveryInsert) || len(backend.inserted) != 1 || backend.value != want {
 					t.Fatalf("delivery=%s text=%q inserted=%q", result.Delivery, backend.value, backend.inserted)
 				}
+			} else if scenario == "external" {
+				if result.Delivery != "external" || result.ExternalAction == nil || len(backend.inserted) != 0 || len(backend.clipboard) != 0 {
+					t.Fatal("external search was not isolated from insertion")
+				}
 			} else if result.Delivery != string(insertion.DeliveryCard) || len(backend.inserted) != 0 || len(backend.clipboard) != 0 {
 				t.Fatalf("result escaped to input: %+v", result)
 			}
@@ -130,6 +144,9 @@ func TestAskAnythingRoutesModelIntentAndProtectsTarget(t *testing.T) {
 			last := hist.upserts[len(hist.upserts)-1]
 			if last.ModeMeta == nil || json.Unmarshal(last.ModeMeta, &meta) != nil || meta.AIResult == nil || meta.AIResult.Text != "新文本" || meta.Refinement.PromptVersion != providers.AskRoutingPromptVersion {
 				t.Fatal("Ask anything result missing from history")
+			}
+			if meta.SelectedText != result.SelectedText || scenario == "question" && meta.SelectedText != "旧文本" {
+				t.Fatal("history did not retain the original Ask anything selection")
 			}
 		})
 	}

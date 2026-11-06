@@ -12,16 +12,24 @@ import (
 // using the macOS system font (SF Pro with PingFang fallback), exactly like
 // Typeless.
 //
-//go:embed fonts/DiBzP1oc.ttf
+// Source asset: fonts/DiBzP1oc.ttf
+//
+//go:embed fonts/prompt-regular.ttf
 var promptRegular []byte
 
-//go:embed fonts/D10sta-M.ttf
+// Source asset: fonts/D10sta-M.ttf
+//
+//go:embed fonts/prompt-medium.ttf
 var promptMedium []byte
 
-//go:embed fonts/CjAZVCPa.ttf
+// Source asset: fonts/CjAZVCPa.ttf
+//
+//go:embed fonts/prompt-semibold.ttf
 var promptSemibold []byte
 
-//go:embed fonts/C-Ht9nTF.ttf
+// Source asset: fonts/C-Ht9nTF.ttf
+//
+//go:embed fonts/prompt-bold.ttf
 var promptBold []byte
 
 // RegisterFonts installs the Typeless brand fonts mygo can render with

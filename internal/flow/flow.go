@@ -13,12 +13,15 @@ import (
 
 	"github.com/yohoia/mygo-sayrel/internal/audio"
 	appcontext "github.com/yohoia/mygo-sayrel/internal/context"
+	"github.com/yohoia/mygo-sayrel/internal/grounding"
 	"github.com/yohoia/mygo-sayrel/internal/history"
 	"github.com/yohoia/mygo-sayrel/internal/insertion"
 	"github.com/yohoia/mygo-sayrel/internal/learning"
 	"github.com/yohoia/mygo-sayrel/internal/providers"
 	"github.com/yohoia/mygo-sayrel/internal/recording"
 	"github.com/yohoia/mygo-sayrel/internal/settings"
+	"github.com/yohoia/mygo-sayrel/internal/webaction"
+	"github.com/yohoia/mygo-sayrel/internal/websearch"
 )
 
 // sampleRate mirrors AUDIO.SAMPLE_RATE.
@@ -42,6 +45,7 @@ type Config struct {
 	SaveAudio                 bool
 	DictionaryLearning        bool
 	Providers                 providers.ServiceProviders
+	WebSearch                 websearch.Config
 }
 
 // Clone returns a deep copy of the config slices so sessions do not share
@@ -150,6 +154,7 @@ func ConfigFromSettings(s settings.Settings) Config {
 		SaveAudio:                 s.SaveAudio,
 		DictionaryLearning:        s.DictionaryLearning,
 		Providers:                 s.ServiceProviders,
+		WebSearch:                 s.WebSearch,
 	}
 }
 
@@ -222,6 +227,26 @@ func (c *Controller) currentConfig() Config {
 	return c.config.Clone()
 }
 func (c *Controller) SnapshotConfig() any { return c.currentConfig() }
+
+// SayRel newSession snapshots listDictionary().map(entry => entry.word).
+// Dictionary use is independent of whether the user saves recording history.
+func (c *Controller) SnapshotDictionary() ([]string, error) {
+	reader, ok := c.history.(interface {
+		ListDictionary(context.Context) ([]history.DictionaryEntry, error)
+	})
+	if !ok {
+		return nil, nil
+	}
+	entries, err := reader.ListDictionary(context.Background())
+	if err != nil {
+		return nil, errors.New("Could not read your dictionary. Please try again.")
+	}
+	words := make([]string, len(entries))
+	for i, entry := range entries {
+		words[i] = entry.Word
+	}
+	return words, nil
+}
 
 func (c *Controller) DefaultMode() recording.Mode {
 	config := c.currentConfig()
@@ -379,8 +404,9 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 	}
 
 	historyEnabled := (config.HistoryEnabled || session.HistoryRetry) && c.history != nil
+	wroteProcessing := false
 	defer func() {
-		if processErr == nil || !session.HistoryRetry || session.HistoryRefinement {
+		if processErr == nil || !wroteProcessing || session.HistoryRefinement || session.RefinementRetry {
 			return
 		}
 		cleanup := context.Background()
@@ -391,10 +417,19 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		if ctx.Err() != nil {
 			status = history.StatusCancelled
 		}
-		_ = c.writeHistory(cleanup, session, history.UpsertInput{ID: session.ID, Status: history.Str(status)})
+		update := history.UpsertInput{ID: session.ID, Status: history.Str(status)}
+		// Match SayRel fail/cancel for newly written history too. Cleanup
+		// must use an update so concurrent deletion cannot recreate a row.
+		if writer, ok := c.history.(interface {
+			UpdateExisting(context.Context, history.UpsertInput) error
+		}); ok {
+			_ = writer.UpdateExisting(cleanup, update)
+		} else {
+			_ = c.writeHistory(cleanup, session, update)
+		}
 	}()
 
-	if historyEnabled && !session.HistoryRefinement {
+	if historyEnabled && !session.HistoryRefinement && !session.RefinementRetry {
 		mode := string(input.Mode)
 		duration := float64(input.DurationMs)
 		if err := c.writeHistory(ctx, session, history.UpsertInput{
@@ -405,6 +440,7 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		}); err != nil {
 			return nil, err
 		}
+		wroteProcessing = true
 	}
 
 	// Save the recording before transcription, mirroring the original's
@@ -545,7 +581,7 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		if name := map[string]string{"chat": "Chat", "email": "Email", "notes": "Notes", "tasks": "Tasks"}[target.Destination]; name != "" {
 			appContext.FocusedApp = &providers.FocusedApp{AppName: name}
 		}
-	} else if !session.HistoryRetry && contextValue == nil {
+	} else if !session.HistoryRetry && !session.RefinementRetry && contextValue == nil {
 		appContext = appcontext.Capture(appcontext.Config{
 			SendFocusedAppContext: config.SendFocusedAppContext,
 			SendScreenContext:     config.SendScreenContext,
@@ -556,15 +592,19 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		return nil, errors.New("Choose a default writing model in Providers before retrying refinement.")
 	}
 	askDelivery := "reply"
+	var externalAction *webaction.Action
+	var webMetadata *grounding.Metadata
 	if input.Mode == recording.ModeAskAnything && session.Practice == nil {
 		if !rfOK {
 			return nil, errors.New("Ask anything and translation require an available language model provider")
 		}
-		answer, askErr := providers.AskAnything(ctx, rfProfile, rfModel, transcript.Text, appContext)
+		answer, askErr := providers.AskAnything(ctx, rfProfile, rfModel, transcript.Text, appContext, config.WebSearch)
 		if askErr != nil {
 			return nil, askErr
 		}
 		refined, askDelivery = answer.Text, answer.Delivery
+		externalAction = answer.ExternalAction
+		webMetadata = answer.WebMetadata
 		refinement = &history.Refinement{Kind: "completed", ProviderID: rfProfile.ID, Model: rfModel, PromptVersion: providers.AskRoutingPromptVersion, Changed: refined != transcript.Text}
 	} else if input.Mode == recording.ModeTranslation || input.Mode == recording.ModeAskAnything {
 		if !rfOK {
@@ -599,7 +639,7 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		if text, refineErr := providers.Refine(ctx, rfProfile, rfModel, refineReq); refineErr == nil {
 			refined = text
 			refinement.Changed = refined != transcript.Text
-		} else if ctx.Err() != nil || session.HistoryRefinement {
+		} else if ctx.Err() != nil || session.HistoryRefinement || session.RefinementRetry {
 			return nil, refineErr
 		} else {
 			refinement.Kind = "fallback"
@@ -611,13 +651,16 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 	}
 	var insertionOutcome *insertion.Outcome
 	delivery := insertion.DeliveryCard
+	if askDelivery == "external" && !session.HistoryRetry && session.Practice == nil {
+		delivery = insertion.DeliveryExternal
+	}
 	addTrailingSpace := config.AddTrailingSpace
 	if session.Practice == nil && input.Mode == recording.ModeAskAnything && askDelivery == "replace" && !session.HistoryRetry && c.insert != nil && refined != "" {
 		outcome := c.insert.ReplaceText(refined, origin, func() bool { return ctx.Err() != nil })
 		insertionOutcome = &outcome
 		delivery = insertion.DeliveryFor(outcome)
 	}
-	if session.Practice == nil && input.Mode != recording.ModeAskAnything && !session.HistoryRetry {
+	if session.Practice == nil && input.Mode != recording.ModeAskAnything && !session.HistoryRetry && !session.RefinementRetry {
 		learningEnabled := config.DictionaryLearning && c.learning != nil &&
 			input.Mode == recording.ModeVoiceTranscript && asr.Kind == "final"
 		var learningBefore *insertion.InputSnapshot
@@ -655,6 +698,10 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 			return nil, err
 		}
 	}
+	selectedText := ""
+	if appContext != nil && appContext.FocusedInput != nil && !appContext.FocusedInput.IsSecure {
+		selectedText = appContext.FocusedInput.SelectedText
+	}
 	if historyEnabled {
 		aiDelivery := string(delivery)
 		if input.Mode == recording.ModeAskAnything {
@@ -666,7 +713,10 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 			Asr:              asr,
 			Refinement:       refinement,
 			DeliveryTiming:   &history.DeliveryTiming{CompletedAt: time.Now().UnixMilli()},
-			AIResult:         &history.AIResult{Text: refined, Delivery: aiDelivery},
+			AIResult:         &history.AIResult{Text: refined, Delivery: aiDelivery, ExternalAction: externalAction, WebMetadata: webMetadata},
+		}
+		if input.Mode == recording.ModeAskAnything {
+			finalMeta.SelectedText = selectedText
 		}
 		if insertionOutcome != nil {
 			finalMeta.Insertion = &history.Insertion{
@@ -688,21 +738,21 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		}
 	}
 
-	selectedText := ""
-	if appContext != nil && appContext.FocusedInput != nil && !appContext.FocusedInput.IsSecure {
-		selectedText = appContext.FocusedInput.SelectedText
-	}
-
 	return &recording.Result{
-		Practice:       session.Practice,
-		RefinementKind: refinement.Kind,
-		ID:             session.ID,
-		Transcript:     transcript.Text,
-		SelectedText:   selectedText,
-		Refined:        refined,
-		Mode:           input.Mode,
-		DurationMs:     input.DurationMs,
-		Delivery:       string(delivery),
+		Insertion:        insertionOutcome,
+		DetectedLanguage: transcript.DetectedLanguage,
+		Asr:              asr,
+		WebMetadata:      webMetadata,
+		ExternalAction:   externalAction,
+		Practice:         session.Practice,
+		RefinementKind:   refinement.Kind,
+		ID:               session.ID,
+		Transcript:       transcript.Text,
+		SelectedText:     selectedText,
+		Refined:          refined,
+		Mode:             input.Mode,
+		DurationMs:       input.DurationMs,
+		Delivery:         string(delivery),
 	}, nil
 }
 

@@ -11,6 +11,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from go_overlay import add_imports
 
 ROOT = Path(__file__).resolve().parent.parent
 PROBE = r'''
@@ -71,22 +72,37 @@ func init() {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", help="Read app source files from this Git ref")
+    parser.add_argument("--build-only", action="store_true", help="Compile the probe without opening any windows")
     parser.add_argument("--check-overlays", action="store_true", help="Also reject native title bars on floating panels")
     parser.add_argument("--check-activation", action="store_true", help="Also check Dock reopen with hidden windows and a visible answer card")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="sayrel-quit-") as directory:
         temp = Path(directory)
-        replacements = {}
-        for name in ("main.go", "answer_window.go", "floatingui.go"):
-            source = (subprocess.check_output(["git", "show", f"{args.ref}:{name}"], cwd=ROOT).decode()
-                      if args.ref else (ROOT / name).read_text())
-            if name == "main.go":
-                source = source.replace('import (', 'import (\n"github.com/ebitengine/purego/objc"', 1)
-                source = source.replace('mygo.App.SetName("SayRel")',
-                                        'mygo.App.SetName("SayRel Quit Test")', 1) + PROBE
-            target = temp / name
-            target.write_text(source)
-            replacements[str(ROOT / name)] = str(target)
+        source_root = ROOT
+        if args.ref:
+            # Use a complete snapshot: mixing an older main.go with current
+            # packages breaks when declarations move between source files.
+            archive = temp / "source.tar"
+            with archive.open("wb") as output:
+                subprocess.run(["git", "archive", "--format=tar", args.ref], cwd=ROOT,
+                               stdout=output, check=True)
+            source_root = temp / "source"
+            source_root.mkdir()
+            subprocess.run(["tar", "-xf", str(archive), "-C", str(source_root)], check=True)
+        # Current sources keep lifecycle code in internal/app. Historical
+        # snapshots may still have it in the executable package.
+        lifecycle = source_root / "internal/app/lifecycle.go"
+        if not lifecycle.is_file():
+            lifecycle = source_root / "main.go"
+        source = lifecycle.read_text()
+        source = add_imports(source, ("fmt", "log", "os", "time",
+                                     "github.com/egoist/mygo",
+                                     "github.com/ebitengine/purego/objc"))
+        source = source.replace('mygo.App.SetName("SayRel")',
+                                'mygo.App.SetName("SayRel Quit Test")', 1) + PROBE
+        target = temp / "lifecycle.go"
+        target.write_text(source)
+        replacements = {str(lifecycle): str(target)}
         overlay = temp / "overlay.json"
         overlay.write_text(json.dumps({"Replace": replacements}))
         binary = temp / "quit-test"
@@ -101,13 +117,16 @@ def main():
         else:
             env.pop("SAYREL_CHECK_OVERLAYS", None)
         subprocess.run(["go", "build", "-overlay", str(overlay), "-o", str(binary), "."],
-                       cwd=ROOT, env=env, check=True)
+                       cwd=source_root, env=env, check=True)
+        if args.build_only:
+            print("PASS quit probe compiled (not launched)")
+            return
         for scenario in ("hidden", "close-windows", "visible-answer"):
             data = temp / scenario
             data.mkdir()
             env.update(SAYREL_QUIT_TEST_DATA=str(data), SAYREL_QUIT_TEST_SCENARIO=scenario)
             try:
-                result = subprocess.run([str(binary)], cwd=ROOT, env=env, capture_output=True,
+                result = subprocess.run([str(binary)], cwd=source_root, env=env, capture_output=True,
                                         text=True, timeout=12)
             except subprocess.TimeoutExpired as error:
                 output = error.stderr or b""

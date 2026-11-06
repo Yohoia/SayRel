@@ -15,6 +15,8 @@
 | 回调启停 | 三个隔离测试复现启动/停止持有回调锁，修复后含 race 检查连续三次通过 | Go 绑定已修复，不持有回调分发锁跨原生启停调用 |
 | 使用指导 | M6 已开放三种练习，修复帮助入口的 overlay 层级；用户检查反馈无明显问题 | 界面与入口本轮验收通过，详见 [M6 记录](m6-onboarding.md) |
 | Ask anything 选文处理 | 当前模型三种分流检查通过；独立原生窗口内中文/表情选区替换 `verified`、前后文一致、剪贴板恢复 | 本地适配与原生替换已接入；不同外部应用的真实录音仍待验收，见[对齐记录](ask-anything-alignment.md) |
+| 外部应用回归准备 | 已生成非敏感测试语音和 TextEdit 测试文稿；临时签名程序确认原生层可用、辅助功能权限有效，但取样时系统前台仍为 Kero | 目标检查在模型请求及插入之前拦截；用户已选择跳过，本轮不计作跨应用验收通过，临时进程与私有凭据副本已清理 |
+| 网页功能 | 当前模型 7 项分流/目标检查通过，四站点搜索、URL 校验、取消、历史重试与打开失败反馈自动检查通过 | 已接入搜索结果页跳转，尚未接入答案卡联网检索与实时引用；见[网页功能记录](web-actions.md) |
 
 记录只核对状态、模式和长度，不保存用户语音、识别文本或凭据。
 
@@ -26,7 +28,7 @@
 
 ```sh
 GOCACHE=/private/tmp/mygo-sayrel-gocache go test -race ./native -run 'TestAudio(StartAllows|StopDrains)|TestKeyboardStopDrains|TestAsyncRequestStress' -count=3
-GOCACHE=/private/tmp/mygo-sayrel-gocache go test . ./internal/recording ./internal/flow -count=1
+GOCACHE=/private/tmp/mygo-sayrel-gocache go test ./internal/app ./internal/recording ./internal/flow -count=1
 python3 scripts/check_quit.py --check-overlays
 ```
 
@@ -58,3 +60,8 @@ GOCACHE=/private/tmp/mygo-sayrel-gocache go test -race ./... -count=1
 在空白备忘录或文本编辑器内短按 `Fn+Shift`，说一句非敏感中文，再按同一快捷键结束，核对目标语言与光标处结果。测试期间保留用户对界面的控制，不由自动化同时操作窗口或重启应用。用户反馈后再继续定位未通过环节。
 
 独立原生走查：`/root/native_translation_answer_ux`，通过实际界面完成入口及指导检查，未自行录音；结束时已恢复首页。此项不代表翻译录音和结果插入通过。
+
+
+## 网页检索阶段（2026-11-06）
+
+按用户选择继续跳过外部应用实机回归，推进答案卡联网功能。当前 DeepSeek Flash 已通过同厂商 Search API 的公开查询联调，引用卡片与配置页完成离屏 UI 交互和截图检查，详见[网页功能记录](web-actions.md)。这些证据不替代麦克风、外部应用焦点或文本插入验收。未改变正式设置中的网页检索开关。

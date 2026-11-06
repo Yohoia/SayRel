@@ -18,6 +18,46 @@ func TestStoreMissingFileReturnsDefaults(t *testing.T) {
 	}
 }
 
+func TestWebSearchCredentialsUseVaultAndSurviveLockedRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	creds := &lockedCredStore{fakeCredStore: &fakeCredStore{values: map[string]string{}}}
+	store := NewStoreWithCredentials(path, creds)
+	next := store.Get()
+	next.WebSearch.Enabled = true
+	next.WebSearch.APIKey = "search-only-secret"
+	if err := store.Save(next); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if strings.Contains(string(raw), "search-only-secret") {
+		t.Fatal("search secret leaked to settings JSON")
+	}
+	creds.locked = true
+	locked := NewStoreWithCredentials(path, creds)
+	next = locked.Get()
+	if !next.WebSearch.CredentialsUnavailable {
+		t.Fatal("locked search credential not reported")
+	}
+	next.Language = "zh-CN"
+	if err := locked.Save(next); err != nil {
+		t.Fatal(err)
+	}
+	creds.locked = false
+	reopened := NewStoreWithCredentials(path, creds)
+	next = reopened.Get()
+	if next.WebSearch.APIKey != "search-only-secret" || !next.WebSearch.Enabled {
+		t.Fatal("search configuration did not survive reload")
+	}
+	next.WebSearch.APIKey = ""
+	next.WebSearch.Enabled = false
+	if err := reopened.Save(next); err != nil {
+		t.Fatal(err)
+	}
+	if creds.values["search.firecrawl"] != "" {
+		t.Fatal("cleared search key retained")
+	}
+}
+
 type lockedCredStore struct {
 	*fakeCredStore
 	locked bool

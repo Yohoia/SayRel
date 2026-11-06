@@ -18,7 +18,7 @@ type historyReader interface {
 }
 
 func (c *Controller) writeHistory(ctx context.Context, session *recording.Session, in history.UpsertInput) error {
-	if session.HistoryRetry {
+	if session.HistoryRetry || session.RefinementRetry {
 		writer, ok := c.history.(interface {
 			UpdateExisting(context.Context, history.UpsertInput) error
 		})
@@ -28,6 +28,35 @@ func (c *Controller) writeHistory(ctx context.Context, session *recording.Sessio
 		return writer.UpdateExisting(ctx, in)
 	}
 	return c.history.Upsert(ctx, in)
+}
+
+// PrepareRetry ports both branches of SayRel retry. Keep
+// the original session's retention/audio settings, use the current writing
+// configuration, and apply current privacy switches to the captured context.
+func (c *Controller) PrepareRetry(ctx context.Context, retained recording.Input, current any, refinementOnly bool) (recording.Input, error) {
+	previous, ok := retained.Config.(Config)
+	if !ok {
+		previous = c.currentConfig()
+	}
+	now, ok := current.(Config)
+	if !ok {
+		now = c.currentConfig()
+	}
+	merged := previous.Clone()
+	if refinementOnly {
+		merged.Providers = now.Clone().Providers
+		merged.PolishLevel, merged.WritingStyle = now.PolishLevel, now.WritingStyle
+		merged.AutoPunctuation, merged.CustomInstructions = now.AutoPunctuation, now.CustomInstructions
+		merged.PreferredLanguages = append([]string(nil), now.PreferredLanguages...)
+	}
+	merged.SendFocusedAppContext, merged.SendScreenContext = now.SendFocusedAppContext, now.SendScreenContext
+	snapshot, _, err := resolveSessionContext(ctx, retained.Context)
+	if err != nil {
+		return recording.Input{}, err
+	}
+	raw, _ := json.Marshal(snapshot)
+	retained.Config, retained.Context = merged, savedRetryContext(string(raw), merged)
+	return retained, nil
 }
 
 func (c *Controller) requireHistory(ctx context.Context, id string) error {

@@ -34,12 +34,13 @@ type persisted struct {
 // Store loads and saves the full settings document as JSON, matching the
 // electron-store semantics of the original settings module.
 type Store struct {
-	path        string
-	creds       CredentialStore
-	mu          sync.Mutex
-	cache       *Settings
-	deviceID    string
-	unavailable map[string]bool
+	path              string
+	creds             CredentialStore
+	mu                sync.Mutex
+	cache             *Settings
+	deviceID          string
+	unavailable       map[string]bool
+	searchUnavailable bool
 }
 
 // NewStore returns a Store backed by path. The parent directory is created
@@ -96,6 +97,7 @@ func (s *Store) Save(next Settings) error {
 	if err := s.persistCredentials(merged); err != nil {
 		return err
 	}
+	merged.WebSearch.CredentialsUnavailable = s.searchUnavailable
 	if s.deviceID == "" {
 		s.deviceID = newDeviceID()
 	}
@@ -149,6 +151,7 @@ func (s *Store) DeviceID() (string, error) {
 func sanitize(s Settings) Settings {
 	out := s.Clone()
 	out.Provider.APIKey = ""
+	out.WebSearch.APIKey = ""
 	for i := range out.ServiceProviders.Profiles {
 		out.ServiceProviders.Profiles[i].APIKey = ""
 		out.ServiceProviders.Profiles[i].AccessToken = ""
@@ -170,6 +173,10 @@ func (s *Store) hydrateCredentials(settings *Settings) {
 		return
 	}
 	s.unavailable = map[string]bool{}
+	key, err := s.creds.Get("search.firecrawl")
+	s.searchUnavailable = err != nil
+	settings.WebSearch.APIKey = key
+	settings.WebSearch.CredentialsUnavailable = s.searchUnavailable
 	for i := range settings.ServiceProviders.Profiles {
 		profile := &settings.ServiceProviders.Profiles[i]
 		raw, err := s.creds.Get(credentialAccount(profile.ID))
@@ -193,6 +200,16 @@ func (s *Store) hydrateCredentials(settings *Settings) {
 func (s *Store) persistCredentials(settings Settings) error {
 	if s.creds == nil {
 		return nil
+	}
+	if settings.WebSearch.APIKey != "" {
+		if err := s.creds.Set("search.firecrawl", settings.WebSearch.APIKey); err != nil {
+			return fmt.Errorf("save search credentials: %w", err)
+		}
+		s.searchUnavailable = false
+	} else if !s.searchUnavailable {
+		if err := s.creds.Delete("search.firecrawl"); err != nil {
+			return fmt.Errorf("remove search credentials: %w", err)
+		}
 	}
 	for _, profile := range settings.ServiceProviders.Profiles {
 		account := credentialAccount(profile.ID)

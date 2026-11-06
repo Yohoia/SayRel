@@ -1,11 +1,11 @@
-// Appended to an overlay of main.go by check_native_flow.py. The real
+// Appended to an overlay of internal/app/lifecycle.go by check_native_flow.py. The real
 // application is unchanged; this window owns the only insertion target.
 var probeValue = "Synthetic acceptance: "
 var probeWindow *mygo.Window
 var probeFocus = true
 var probeSelection *[2]int
 
-func main() {
+func RunNativeProbe() {
 	mygo.App.SetName("SayRel Native Acceptance")
 	mygo.App.SetPath(mygo.PathUserData, os.Getenv("SAYREL_PROBE_DATA"))
 	mygo.App.SetPath(mygo.PathResources, os.Getenv("SAYREL_PROBE_RESOURCES"))

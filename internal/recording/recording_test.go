@@ -306,6 +306,32 @@ func TestOnPartialRoutesLivePartials(t *testing.T) {
 	m.Cancel()
 }
 
+func TestLatePartialsCannotReachAnotherOrStoppedSession(t *testing.T) {
+	m := newMachine(&fakeHandler{})
+	defer m.Cancel()
+	old := m.Start(ModeVoiceTranscript, true)
+	m.MarkStreaming()
+	m.Cancel()
+	current := m.Start(ModeVoiceTranscript, true)
+	m.MarkStreaming()
+	var seen []string
+	m.OnPartial(func(_ string, text string) { seen = append(seen, text) })
+	drain := func(id, text string) { ch := make(chan string, 1); ch <- text; close(ch); m.forwardPartials(id, ch) }
+	drain(old, "late previous session")
+	if len(seen) != 0 {
+		t.Fatal("previous session partial reached the active session")
+	}
+	drain(current, "current session")
+	if len(seen) != 1 || seen[0] != "current session" {
+		t.Fatal("current partial lost")
+	}
+	m.MarkStopped(current)
+	drain(current, "after stop")
+	if len(seen) != 1 {
+		t.Fatal("partial after microphone stop was displayed")
+	}
+}
+
 func TestCountdownPublishesTimeoutState(t *testing.T) {
 	h := &fakeHandler{}
 	m := New(h, Options{Handler: h, Countdown: 30 * time.Second, StopTimeout: time.Second})

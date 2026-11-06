@@ -62,6 +62,10 @@ func (m *Machine) setPractice(ownerID int, target *PracticeTarget, blocked bool)
 	if (target != nil || blocked) && m.session != nil && (m.session.Practice == nil || m.session.Practice.OwnerID != ownerID) {
 		return errors.New("Finish the current recording first")
 	}
+	if m.session == nil && (m.refinementRetry != nil || m.retryInput != nil) {
+		m.refinementRetry, m.retryInput = nil, nil
+		m.state = idleState(m.state.Context.Mode)
+	}
 	if m.practiceTarget != nil && (target == nil || m.practiceTarget.ID != target.ID) {
 		m.releaseSessionLocked()
 		m.retryInput = nil

@@ -1,6 +1,6 @@
 # mygo-SayRel 开发计划
 
-- 日期：2026-11-05（Typeless 翻译提示与回复窗口逐项对照、原生联调）
+- 日期：2026-11-06（原版功能逻辑对照与补缺；发布工作后置）
 - 来源项目：`/Users/yohoia/Desktop/Yohoia/SayRel`（Electron + React + Swift helper）
 - 目标：用 Go 和 mygo 原生 UI 重写 SayRel。原生能力层沿用现有 Swift helper（方案 A），Go 通过 purego 在运行时加载。
 - 项目路径：`/Users/yohoia/mygo-SayRel`（勿放 `~/Desktop` 下构建，见下方构建环境注意）。
@@ -10,7 +10,7 @@
 - 翻译/回复窗口：已用 Typeless 原始组件渲染参照，修正语言菜单、SVG 图标、光效坐标、Markdown 排版和回复卡独立测高；浅深色与窄窗口截图经独立视觉复核，字体基线仍有轻微平台差异，详见对齐记录。
 - 原生联调进展：[原生验收记录](native-acceptance.md)。独立原生编辑框的中文/表情插入、AX 校验与剪贴板恢复通过，62 项原版快捷键回放通过；修复取消后仍插入、快速模式切换的倒计时竞争。已有真实口述与提问模型链路记录；外部应用插入、有效语音翻译和设备异常仍待实机确认。
 
-本轮按以下顺序推进：核心链路（自动检查与修复已完成，正式应用的有效翻译仍待确认）→ 历史音频播放/下载/重试及重新润写（已接入，见[历史音频记录](history-audio.md)）→ 首页使用统计与热力图（已接入，见[统计口径与验证](home-statistics.md)）→ 首次设置与互动练习引擎（已接入，见 [M6 记录](m6-onboarding.md)）→ 发布前设备、长录音、休眠和首次权限验收。每项分别记录自动检查和实机证据。
+当前按用户要求先补齐功能逻辑，再考虑发布。2026-11-06 的[功能对照清单](functional-parity-audit.md)已记录原版证据、已修复项和待补顺序：润写失败恢复、插入反馈与手动词典会话装载已修复；先完成现有问题回归，再补无声音检测、选文/页面上下文、词典学习和个性化。运行保留清理、默认值、多语言及历史外部动作随后处理；实机验收仍单独记录，不把已有自动检查等同于实机通过。
 
 ## 1. 已确认的决定
 
@@ -116,52 +116,27 @@ SayRel 加载 Swift dylib 的方式和 mygo-cloudmusic 加载 sherpa-onnx 一样
 
 ## 6. 目录结构
 
-```
+当前源码布局见[项目目录说明](project-structure.md)，完整文档入口见[文档索引](README.md)。
+
+```text
 mygo-SayRel/
-├── main.go                  # 入口：App 生命周期、托盘、窗口创建
-├── mygo.json                # 名称、identifier、infoPlist、签名、更新
-├── go.mod
-├── native/                  # 原生能力层
-│   ├── swift/               # 从 SayRel/swift 复制，新增 AudioHelper.swift
-│   ├── build.sh             # 编译 universal dylib 到 resources/darwin/lib/
-│   ├── loader.go            # Dlopen、函数绑定、可用性
-│   ├── callbacks.go         # 常驻回调与请求 ID 分发
-│   ├── keyboard.go
-│   ├── input.go
-│   ├── context.go
-│   ├── audio.go
-│   ├── util.go
-│   └── native_test.go       # 逐个函数的调用测试
-├── internal/                # 业务逻辑，不依赖 ui/
-│   ├── recording/           # 录音状态机，对应 recordingMachine.ts
-│   ├── asr/                 # Qwen ASR 实时和批量，对应 providers/audio.ts、realtime*.ts
-│   ├── refine/              # DeepSeek 润写与 prompt，对应 chat.ts、postprocess.ts、prompts.ts
-│   ├── insertion/           # 插入与插入校验，对应 insertion.ts
-│   ├── context/             # 前台应用上下文
-│   ├── hotkeys/             # 快捷键注册与录制
-│   ├── store/               # SQLite
-│   ├── settings/            # 设置模型和默认值
-│   ├── dictionary/          # 词典与编辑学习
-│   ├── commands/            # 桌面命令
-│   └── i18n/
-├── ui/                      # 原生 UI
-│   ├── theme/
-│   ├── components/
-│   ├── floating/            # 悬浮条
-│   ├── hub/                 # 主窗口和各页面
-│   ├── onboarding/
-│   ├── card/                # 交互卡
-│   └── sidebar/
-├── resources/
-│   ├── icon.png
-│   ├── fonts/
-│   └── darwin/lib/          # Swift dylib（构建产物，不提交）
-├── locales/
-├── scripts/
-└── docs/
+├── main.go                  # 嵌入图标并调用 internal/app.Run
+├── internal/
+│   ├── app/                 # 应用实现、6 个回归测试文件、嵌入提示音
+│   ├── recording/           # 录音状态机
+│   ├── flow/                # 转写、润写与结果处理流程
+│   └── ...                  # 协议、存储、上下文与检索
+├── ui/                      # hub、floating、brand，含原版界面素材
+├── native/                  # Go 桥接、Swift 源码与构建脚本
+├── resources/               # 图标与生成的 dylib
+├── assets/readme/           # README 展示素材
+├── scripts/                 # 检查工具与 fixtures 源码模板
+├── docs/                    # 计划、对照与验收记录
+└── mygo.json / go.mod / go.sum / sayrel.entitlements
 ```
 
-`internal/` 不依赖 `ui/` 和 `native/` 的具体实现，通过接口注入，业务逻辑可以不开窗口、不加载 dylib 直接测试。
+`internal/app/` 组合界面与原生能力，其余业务包通过接口注入依赖，业务测试可独立执行。`build/`、`.build/`、`.oil-ui/` 和 `Typeless/` 分别保存构建产物、缓存、本地验收资料和原版参考，均忽略提交；具体保留规则见目录说明。
+
 ## 7. 里程碑
 
 每个里程碑结束时都要能用 `mygo build` 打出可运行的 `.app`，并通过该阶段的验收项。
@@ -259,10 +234,10 @@ mygo-SayRel/
 - 已接入：答案交互卡（`ui/markdown`）、提问与选文两行折叠、展开/收起、复制、关闭及长内容滚动；即时结果和历史查看共用卡片组件。
 - 已接入：Hub 侧栏、长按快捷键说明卡和功能导览选择页。
 - 已接入：首次权限、麦克风预览、快捷键试按及完成设置，保存进度与完成状态；口述、翻译、提问互动练习接入真实处理链路，结果留在练习页，不写历史或保存音频。单元、协议、UI 与原生退出检查通过，真实权限/练习录音尚待验收，详见 [M6 记录](m6-onboarding.md)。
-- 已接入：Ask anything 的 `reply`／`replace` 本地适配、可编辑选文原位改写与起草、只读内容答案卡。经用户允许补写模型路由 prompt，当前模型分流与独立原生替换检查通过，见[选文处理对齐](ask-anything-alignment.md)。网页搜索和结果跳转仍待接入。
+- 已接入：Ask anything 的 `reply`／`replace` 本地适配、可编辑选文原位改写与起草、只读内容答案卡。经用户允许补写模型路由 prompt，当前模型分流与独立原生替换检查通过，见[选文处理对齐](ask-anything-alignment.md)。`external` 网页跳转与四站点搜索结果页已接入，见[网页功能记录](web-actions.md)；答案卡联网回答和原版 `web_metadata` 引用已接入，DeepSeek Search 复用当前润写凭据，默认关闭；公开查询真实联调通过，Firecrawl 仅完成协议模拟检查。
 - 范围澄清：SayRel 的独立“桌面命令”属于扩展，未在 Typeless 2.10.0 找到对应独立模式，不作为 M6 必做项；后续是否移植另行决定。
 
-### M7 打包、更新与发布（2–3 天）
+### M7 打包、更新与发布（功能补齐后再启动）
 
 - Developer ID 签名、公证、dmg；配置自动更新和发布源。
 - 崩溃日志，可选 Sentry。

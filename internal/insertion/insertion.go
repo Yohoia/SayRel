@@ -47,6 +47,7 @@ const (
 	DeliveryClipboard  Delivery = "clipboard"
 	DeliveryUnverified Delivery = "unverified"
 	DeliveryCard       Delivery = "card"
+	DeliveryExternal   Delivery = "external"
 )
 
 // Backend injects the native input and clipboard operations insertion uses.
@@ -246,10 +247,18 @@ func (s *Service) deliverText(payload string, dispatch func() int32, isCancelled
 	}
 	if s.Backend.InputAvailable() && dispatch != nil {
 		var code int32
+		dispatchFailed := false
 		func() {
-			defer func() { _ = recover() }()
+			defer func() {
+				if recover() != nil {
+					dispatchFailed = true
+				}
+			}()
 			code = dispatch()
 		}()
+		if dispatchFailed {
+			return Outcome{Verification: VerificationUnknown, Method: MethodNative, Error: "native-dispatch-error"}
+		}
 		if code == -3 || code == -4 {
 			err := "ime-composition"
 			if code == -3 {
@@ -329,6 +338,14 @@ func StatusText(outcome *Outcome) *string {
 		return &s
 	}
 	if outcome.Verification == VerificationBlocked {
+		if outcome.Error == "target-changed" {
+			s := "The original input or selection changed. Copy the result when ready."
+			return &s
+		}
+		if outcome.Error == "target-unavailable" || outcome.Error == "target-not-editable" {
+			s := "The original input is unavailable or read-only. Copy the result when ready."
+			return &s
+		}
 		s := "Automatic insertion was blocked by secure input or active text composition. Copy the result when ready."
 		return &s
 	}

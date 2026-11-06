@@ -61,7 +61,7 @@ func (a *App) providersPage(c *ui.Context, p palette) {
 		}
 		pageHeading(c, p, "服务商", nil)
 		ui.Row(c).Gap(24).Children(func() {
-			for i, label := range []string{"语音转写", "文本润色"} {
+			for i, label := range []string{"语音转写", "文本润色", "网页检索"} {
 				b := ui.ButtonBase(c.Key("provider-tab-"+label)).Padding(9, 0, 12, 0).Label(localized(c, label))
 				if a.providerTab == i {
 					b.BorderWidth(0, 0, 2, 0).BorderColor(p.textPrimary)
@@ -73,6 +73,10 @@ func (a *App) providersPage(c *ui.Context, p palette) {
 				}
 			}
 		})
+		if a.providerTab == 2 {
+			a.webSearchSettings(c, p)
+			return
+		}
 		ui.Column(c).Gap(14).Children(func() {
 			ui.Row(c).Justify(ui.SpaceBetween).Children(func() {
 				title := "语音转写服务商"
@@ -523,11 +527,15 @@ func (a *App) closeProvider() {
 	}
 }
 
-func providerField(c *ui.Context, key, label string, value *string, secret bool) ui.Element {
+func providerField(c *ui.Context, key, label string, value *string, secret bool, inputLabels ...string) ui.Element {
 	p := paletteFor(c.Theme().Dark)
 	field := ui.Column(c).Gap(8).Children(func() {
 		hubText(c, label).FontSize(13).FixedLineHeight(20).FontWeight(500).TextColor(p.textPrimary)
-		input := ui.TextInputBase(c.Key(key), value).Height(40).Padding(8, 12).Radius(10).Border(1, p.borderThin).Background(p.backgroundTopLayer).FontSize(13).TextColor(p.textPrimary).Label(localized(c, label))
+		inputLabel := label
+		if len(inputLabels) > 0 {
+			inputLabel = inputLabels[0]
+		}
+		input := ui.TextInputBase(c.Key(key), value).Height(40).Padding(8, 12).Radius(10).Border(1, p.borderThin).Background(p.backgroundTopLayer).FontSize(13).TextColor(p.textPrimary).Label(localized(c, inputLabel))
 		if secret {
 			input.Password()
 		}

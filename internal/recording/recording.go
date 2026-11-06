@@ -13,6 +13,10 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/yohoia/mygo-sayrel/internal/grounding"
+	"github.com/yohoia/mygo-sayrel/internal/insertion"
+	"github.com/yohoia/mygo-sayrel/internal/webaction"
 )
 
 // Phase mirrors the original RecorderPhase.
@@ -168,6 +172,7 @@ type Session struct {
 	Live              LiveSession
 	HistoryRetry      bool
 	HistoryRefinement bool
+	RefinementRetry   bool
 	Practice          *OwnedPracticeTarget
 	CapturedContext   any
 
@@ -202,15 +207,20 @@ type Input struct {
 
 // Result is the subset of VoiceFlowResult the machine hands back.
 type Result struct {
-	ID             string
-	Transcript     string
-	SelectedText   string
-	Refined        string
-	Delivery       string
-	Mode           Mode
-	DurationMs     int64
-	Practice       *OwnedPracticeTarget
-	RefinementKind string
+	ID               string
+	Transcript       string
+	SelectedText     string
+	Refined          string
+	Delivery         string
+	Mode             Mode
+	DurationMs       int64
+	Practice         *OwnedPracticeTarget
+	RefinementKind   string
+	ExternalAction   *webaction.Action
+	WebMetadata      *grounding.Metadata
+	DetectedLanguage string
+	Asr              any
+	Insertion        *insertion.Outcome
 }
 
 // Completion is the outcome of Finish.
@@ -250,17 +260,18 @@ type Options struct {
 
 // Machine owns the single active recording session.
 type Machine struct {
-	mu             sync.Mutex
-	handler        Handler
-	opts           Options
-	state          State
-	session        *Session
-	disabled       bool
-	practiceOwner  int
-	practiceTarget *PracticeTarget
-	retryInput     *Input
-	countdown      *time.Ticker
-	countdownDone  chan struct{}
+	mu              sync.Mutex
+	handler         Handler
+	opts            Options
+	state           State
+	session         *Session
+	disabled        bool
+	practiceOwner   int
+	practiceTarget  *PracticeTarget
+	retryInput      *Input
+	refinementRetry *retainedRefinement
+	countdown       *time.Ticker
+	countdownDone   chan struct{}
 
 	partialMu        sync.Mutex
 	partialSeq       int
@@ -269,6 +280,11 @@ type Machine struct {
 	stateMu        sync.Mutex
 	stateSeq       int
 	stateListeners []stateListener
+}
+
+type retainedRefinement struct {
+	id    string
+	input Input
 }
 
 // partialListener is one registered partial-transcript subscriber.
@@ -364,6 +380,7 @@ func (m *Machine) SetDisabled(v bool) {
 	m.disabled = v
 	if v {
 		m.releaseSessionLocked()
+		m.retryInput, m.refinementRetry = nil, nil
 		m.state = idleState(m.state.Context.Mode)
 	}
 	m.mu.Unlock()
@@ -447,7 +464,12 @@ func (m *Machine) start(mode Mode, handsFree bool) string {
 		}}
 		return ""
 	}
-	session := m.newSession(requested)
+	session, err := m.newSession(requested)
+	if err != nil {
+		m.setInitializationError(requested, err, false)
+		return ""
+	}
+	m.refinementRetry = nil
 	if session.Practice == nil {
 		if h, ok := m.handler.(interface {
 			BeginSessionContext(context.Context, any) any
@@ -610,6 +632,15 @@ func (m *Machine) emitState() {
 }
 
 func (m *Machine) emitPartial(sessionID, text string) {
+	// SayRel beginAsr drops partials after the owning session is replaced,
+	// cancelled or stopped. A closed provider channel may still have buffered
+	// values, so Abort/close alone does not provide this guarantee.
+	m.mu.Lock()
+	active := m.session != nil && m.session.ID == sessionID && !m.session.Stopped && m.session.ctx.Err() == nil
+	m.mu.Unlock()
+	if !active {
+		return
+	}
 	m.partialMu.Lock()
 	listeners := append([]partialListener(nil), m.partialListeners...)
 	m.partialMu.Unlock()
@@ -688,18 +719,47 @@ func (m *Machine) longPress() {
 // start, exactly like the original's dispatch(START).
 func (m *Machine) retry() <-chan Completion {
 	m.mu.Lock()
+	if retained := m.refinementRetry; retained != nil {
+		if m.session != nil || m.disabled || m.practiceOwner != 0 {
+			m.mu.Unlock()
+			return nil
+		}
+		s, err := m.newSession(retained.input.Mode)
+		if err != nil {
+			m.setInitializationError(retained.input.Mode, err, true)
+			m.mu.Unlock()
+			ch := make(chan Completion, 1)
+			ch <- Completion{Err: err}
+			return ch
+		}
+		s.ID, s.RefinementRetry = retained.id, true
+		m.session = s
+		m.state = State{Phase: PhaseFinishing, Context: Context{SessionID: s.ID, Mode: s.Mode}}
+		ch := make(chan Completion, 1)
+		s.finishCh = ch
+		m.mu.Unlock()
+		go m.runPreparedRetry(s, retained.input, ch)
+		return ch
+	}
 	retained := m.retryInput
 	if retained == nil {
 		m.mu.Unlock()
 		m.start("", true)
 		return nil
 	}
-	if m.session != nil || m.disabled {
+	if m.session != nil || m.disabled || m.practiceOwner != 0 {
 		m.mu.Unlock()
 		return nil
 	}
 
-	session := m.newSession(retained.Mode)
+	session, err := m.newSession(retained.Mode)
+	if err != nil {
+		m.setInitializationError(retained.Mode, err, true)
+		m.mu.Unlock()
+		ch := make(chan Completion, 1)
+		ch <- Completion{Err: err}
+		return ch
+	}
 	m.session = session
 	m.retryInput = nil
 	m.state = State{Phase: PhaseFinishing, Context: Context{SessionID: session.ID, Mode: session.Mode}}
@@ -707,13 +767,45 @@ func (m *Machine) retry() <-chan Completion {
 	session.finishCh = ch
 	m.mu.Unlock()
 
-	go m.runRetry(session, *retained, ch)
+	go m.runPreparedRetry(session, *retained, ch)
 	return ch
+}
+
+// runPreparedRetry applies the current privacy policy before reusing input.
+func (m *Machine) runPreparedRetry(s *Session, input Input, ch chan Completion) {
+	if h, ok := m.handler.(interface {
+		PrepareRetry(context.Context, Input, any, bool) (Input, error)
+	}); ok {
+		var err error
+		input, err = h.PrepareRetry(s.ctx, input, s.Config, s.RefinementRetry)
+		if err != nil {
+			m.fail(s, err)
+			ch <- Completion{Err: err}
+			return
+		}
+	}
+	m.mu.Lock()
+	if m.session != s || s.ctx.Err() != nil {
+		m.mu.Unlock()
+		ch <- Completion{Err: context.Canceled}
+		return
+	}
+	s.Config = input.Config
+	m.mu.Unlock()
+	m.runRetry(s, input, ch)
 }
 
 // runRetry processes an already-captured input without waiting for the
 // microphone to drain.
 func (m *Machine) runRetry(s *Session, input Input, ch chan Completion) {
+	// Keep an ordinary failed audio retry available for another attempt.
+	// Refinement-only retries retain their separate transcript snapshot.
+	m.mu.Lock()
+	if m.session == s && !s.RefinementRetry && !s.HistoryRetry {
+		copy := input
+		m.retryInput = &copy
+	}
+	m.mu.Unlock()
 	result, err := m.handler.Process(s.ctx, s, input)
 	if !m.active(s) {
 		ch <- Completion{Err: errors.New("recording: cancelled")}
@@ -724,7 +816,7 @@ func (m *Machine) runRetry(s *Session, input Input, ch chan Completion) {
 		ch <- Completion{Err: err}
 		return
 	}
-	m.complete(s, result)
+	m.complete(s, result, input)
 	ch <- Completion{Result: result}
 }
 
@@ -746,7 +838,12 @@ func (m *Machine) RetryHistory(id string, refine bool) (<-chan Completion, error
 		m.mu.Unlock()
 		return nil, errors.New("Exit the practice before retrying history")
 	}
-	s := m.newSession(ModeVoiceTranscript)
+	s, err := m.newSession(ModeVoiceTranscript)
+	if err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
+	m.refinementRetry = nil
 	s.ID, s.HistoryRetry, s.HistoryRefinement = id, true, refine
 	m.session, m.retryInput = s, nil
 	m.state = State{Phase: PhaseFinishing, Context: Context{SessionID: id, Mode: s.Mode}}
@@ -852,21 +949,32 @@ func (m *Machine) runFinish(s *Session, ch chan Completion) {
 		return
 	}
 
-	m.complete(s, result)
+	m.complete(s, result, input)
 	ch <- Completion{Result: result}
 }
 
 // complete mirrors the idle-returning tail of the original complete().
-func (m *Machine) complete(s *Session, result *Result) {
+func (m *Machine) complete(s *Session, result *Result, input Input) {
 	defer m.emitState()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.session != s {
 		return
 	}
+	m.refinementRetry = nil
+	if result != nil && result.RefinementKind == "fallback" && s.Practice == nil && !s.HistoryRetry {
+		m.refinementRetry = &retainedRefinement{id: s.ID, input: Input{
+			Kind: InputTranscript, Mode: input.Mode, DurationMs: result.DurationMs,
+			Context: input.Context, Config: s.Config, Transcript: result.Transcript,
+			DetectedLanguage: result.DetectedLanguage, Asr: result.Asr,
+		}}
+	}
 	m.releaseSessionLocked()
 	m.retryInput = nil
 	m.state = idleState(s.Mode)
+	if m.refinementRetry != nil {
+		m.state.Context.Issue = &Issue{Kind: IssueRefinement, CanRetry: true, Message: "Text refinement failed. Your original transcript is available. Retry refinement to open the revised text in a card."}
+	}
 }
 
 // Cancel aborts the active session and returns to idle.
@@ -877,6 +985,7 @@ func (m *Machine) Cancel() {
 	mode := m.state.Context.Mode
 	m.releaseSessionLocked()
 	m.retryInput = nil
+	m.refinementRetry = nil
 	m.state = idleState(mode)
 }
 
@@ -894,7 +1003,7 @@ func (m *Machine) fail(s *Session, err error) {
 		kind = IssueMicrophone
 	}
 	mode := m.state.Context.Mode
-	canRetry := kind == IssueProcessing && m.retryInput != nil
+	canRetry := kind == IssueProcessing && (m.retryInput != nil || m.refinementRetry != nil)
 	m.releaseSessionLocked()
 	m.state = State{Phase: PhaseError, Context: Context{
 		Mode:  mode,
@@ -913,7 +1022,7 @@ func (m *Machine) failLocked(s *Session, err error) {
 		kind = IssueMicrophone
 	}
 	mode := m.state.Context.Mode
-	canRetry := kind == IssueProcessing && m.retryInput != nil
+	canRetry := kind == IssueProcessing && (m.retryInput != nil || m.refinementRetry != nil)
 	m.releaseSessionLocked()
 	m.state = State{Phase: PhaseError, Context: Context{
 		Mode:  mode,
@@ -922,7 +1031,15 @@ func (m *Machine) failLocked(s *Session, err error) {
 	}}
 }
 
-func (m *Machine) newSession(mode Mode) *Session {
+func (m *Machine) newSession(mode Mode) (*Session, error) {
+	var dictionary []string
+	if h, ok := m.handler.(interface{ SnapshotDictionary() ([]string, error) }); ok {
+		words, err := h.SnapshotDictionary()
+		if err != nil {
+			return nil, err
+		}
+		dictionary = append([]string(nil), words...)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var practice *OwnedPracticeTarget
 	config := m.handler.SnapshotConfig()
@@ -933,6 +1050,7 @@ func (m *Machine) newSession(mode Mode) *Session {
 		}
 	}
 	return &Session{
+		Dictionary:   dictionary,
 		Practice:     practice,
 		ID:           m.handler.NewID(),
 		AsrRequestID: m.handler.NewID(),
@@ -943,7 +1061,12 @@ func (m *Machine) newSession(mode Mode) *Session {
 		stopCh:       make(chan struct{}),
 		ctx:          ctx,
 		cancel:       cancel,
-	}
+	}, nil
+}
+
+// Called while mu is held, before any microphone/live provider is started.
+func (m *Machine) setInitializationError(mode Mode, err error, canRetry bool) {
+	m.state = State{Phase: PhaseError, Context: Context{Mode: mode, Error: err.Error(), Issue: &Issue{Kind: IssueProcessing, Message: err.Error(), CanRetry: canRetry}}}
 }
 
 func (m *Machine) active(s *Session) bool {

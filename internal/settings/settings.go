@@ -12,6 +12,7 @@ import (
 
 	"github.com/yohoia/mygo-sayrel/internal/providers"
 	"github.com/yohoia/mygo-sayrel/internal/recording"
+	"github.com/yohoia/mygo-sayrel/internal/websearch"
 )
 
 // ColorMode mirrors Settings['appearancePreference'].
@@ -99,6 +100,7 @@ type Settings struct {
 
 	Provider                       ProviderSettings           `json:"provider"`
 	ServiceProviders               providers.ServiceProviders `json:"serviceProviders"`
+	WebSearch                      websearch.Config           `json:"webSearch"`
 	ProviderCredentialsUnavailable []string                   `json:"providerCredentialsUnavailable"`
 
 	OnboardingCompleted bool `json:"onboardingCompleted"`

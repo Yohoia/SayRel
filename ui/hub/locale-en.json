@@ -336,5 +336,18 @@
   "检查您的设备设置或连接麦克风。": "Check your device settings or connect a microphone.",
   "未知设备": "Unknown Device",
   "添加语言": "Add language",
-  "翻译为": "Translating to"
+  "翻译为": "Translating to",
+  "网页检索": "Web search",
+  "启用网页检索": "Enable web search",
+  "网页检索开关": "Toggle web search",
+  "输入 Firecrawl API Key": "Enter Firecrawl API Key",
+  "获取 Firecrawl API Key": "Get a Firecrawl API Key",
+  "在答案卡中回答联网问题，并附上网页来源。检索使用口述内容；网页正文交给当前文本润色模型生成答案。": "Answer web questions in the answer card with sources. Your spoken request is used for search; retrieved page text is sent to your current writing model.",
+  "无法读取检索凭据。请重新填写 API Key；原有凭据已保留。": "Could not read search credentials. Enter your API key again; existing credentials have been preserved.",
+  "启用前请填写 Firecrawl API Key。": "Enter a Firecrawl API key before enabling web search.",
+  "复用当前 DeepSeek 润写模型的 API Key，无需单独填写检索凭据。每次搜索的问题最多 128 个字符。": "Uses the API key of your current DeepSeek writing model. Search questions can contain up to 128 characters.",
+  "请先配置并选择 DeepSeek 润写模型，再启用 DeepSeek 网页检索。": "Configure and select a DeepSeek writing model before enabling DeepSeek web search.",
+  "复制答案": "Copy answer",
+  "复制提问": "Copy question",
+  "关闭答案": "Close answer"
 }

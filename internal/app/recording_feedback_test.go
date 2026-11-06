@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"slices"
@@ -59,7 +59,7 @@ func TestRecordingFeedbackRestoresOnlyItsOwnMute(t *testing.T) {
 }
 func TestOriginalRecordingSoundsDecode(t *testing.T) {
 	for _, name := range []string{"record-start", "record-end"} {
-		raw, err := recordingSounds.ReadFile("resources/sounds/" + name + ".wav")
+		raw, err := recordingSounds.ReadFile("sounds/" + name + ".wav")
 		if err != nil {
 			t.Fatal(err)
 		}

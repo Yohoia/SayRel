@@ -9,10 +9,14 @@ import (
 
 // Typeless home and banner backgrounds, converted from WebP to PNG for mygo.
 
-//go:embed assets/CctUgWqj.png
+// Source asset: assets/CctUgWqj.png
+//
+//go:embed assets/home-background-light.png
 var homeBackgroundLight []byte
 
-//go:embed assets/DWOE8C79.png
+// Source asset: assets/DWOE8C79.png
+//
+//go:embed assets/home-background-dark.png
 var homeBackgroundDark []byte
 
 var homeImages = loadHomeImages()

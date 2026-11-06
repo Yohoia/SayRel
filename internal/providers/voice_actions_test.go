@@ -44,3 +44,31 @@ func TestAskResultRejectsUnstructuredAndUnsupportedDelivery(t *testing.T) {
 		t.Fatalf("%+v %v", result, err)
 	}
 }
+
+func TestAskAnythingValidatesExternalActionAgainstSpokenRequest(t *testing.T) {
+	for _, test := range []struct {
+		target string
+		valid  bool
+	}{
+		{"https://www.youtube.com/results?search_query=Go%E6%95%99%E7%A8%8B", true},
+		{"https://www.youtube.com/results?search_query=private+selected+text", false},
+		{"javascript:alert(1)", false},
+		{"https://unknown.example/?q=Go", false},
+	} {
+		t.Run(test.target, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := json.Marshal(map[string]any{"delivery": "external", "refine_text": "Search YouTube", "external_action": map[string]any{"target": test.target}})
+				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": string(body)}}}})
+			}))
+			defer server.Close()
+			result, err := AskAnything(context.Background(), Profile{Service: ServiceRefinement, Protocol: "openai-chat", Endpoint: server.URL}, "test", "在YouTube搜索Go教程", &ContextSnapshot{FocusedInput: &FocusedInput{SelectedText: "private selected text"}})
+			if test.valid {
+				if err != nil || result.Delivery != "external" || result.ExternalAction == nil {
+					t.Fatalf("%+v %v", result, err)
+				}
+			} else if err == nil {
+				t.Fatal("unsafe external action accepted")
+			}
+		})
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yohoia/mygo-sayrel/internal/audio"
 	"github.com/yohoia/mygo-sayrel/internal/history"
+	"github.com/yohoia/mygo-sayrel/internal/insertion"
 )
 
 type HistoryActions struct {
@@ -225,6 +226,12 @@ func (a *App) historyDetails(c *ui.Context, p palette) {
 		}
 		scroll(c.Key("history-details")).MaxHeight(350).Children(func() {
 			ui.Column(c).Gap(12).Children(func() {
+				if message := insertion.StatusText(historyInsertion(meta.Insertion)); message != nil {
+					hubText(c, *message).FontSize(13).FixedLineHeight(21).TextColor(p.errorMain).Wrap()
+				}
+				if meta.Refinement != nil && meta.Refinement.Kind == "fallback" {
+					hubText(c, "Text refinement failed. Your original transcript is available. Retry refinement to open the revised text in a card.").FontSize(13).FixedLineHeight(21).TextColor(p.textSecondary).Wrap()
+				}
 				for _, part := range []struct{ title, text string }{{"原始转写", meta.Transcript}, {"润写结果", r.RefinedText}} {
 					hubText(c, part.title).FontSize(14).FontWeight(500).TextColor(p.textSecondary)
 					ui.Text(c, part.text).FontSize(14).FixedLineHeight(22).TextColor(p.textPrimary).Wrap().Selectable()
@@ -243,4 +250,11 @@ func (a *App) historyDetails(c *ui.Context, p palette) {
 	if !open {
 		a.historyDetail = nil
 	}
+}
+
+func historyInsertion(value *history.Insertion) *insertion.Outcome {
+	if value == nil {
+		return nil
+	}
+	return &insertion.Outcome{Verification: insertion.Verification(value.Verification), Method: insertion.Method(value.Method), OK: value.OK, Error: value.Error}
 }

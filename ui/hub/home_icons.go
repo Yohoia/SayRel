@@ -19,7 +19,7 @@ var homeStatSVGs embed.FS
 
 var homeStatIcons = loadHomeStatIcons()
 
-//go:embed assets/settings-*.svg assets/provider-*.svg assets/preset-*.svg
+//go:embed assets/settings-*.svg assets/preset-*.svg
 var supplementalSVGs embed.FS
 
 func init() {
@@ -40,22 +40,6 @@ func init() {
 		referenceIcons[name] = ui.MustParseSVG(data)
 	}
 }
-
-var providerLogos = func() map[string]ui.ImageSource {
-	out := map[string]ui.ImageSource{}
-	for key, name := range map[string]string{"asr-aliyun_qwen": "qwen", "llm-deepseek": "deepseek"} {
-		data, err := supplementalSVGs.ReadFile("assets/provider-" + name + ".svg")
-		if err != nil {
-			panic(err)
-		}
-		src, err := ui.DecodeImage(data)
-		if err != nil {
-			panic(err)
-		}
-		out[key] = src
-	}
-	return out
-}()
 
 var allProviderLogos = func() map[string]ui.ImageSource {
 	out := map[string]ui.ImageSource{}

@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"embed"
@@ -14,7 +14,7 @@ import (
 // stopping the previous effect before playing the next. Its muteAudio
 // waits 500ms and only restores a mute introduced by this recording.
 //
-//go:embed resources/sounds/record-*.wav
+//go:embed sounds/record-*.wav
 var recordingSounds embed.FS
 
 type feedbackOps struct {
@@ -34,7 +34,7 @@ type recordingFeedback struct {
 func newRecordingFeedback() *recordingFeedback {
 	clips := map[string]*audio.Sound{}
 	for _, name := range []string{"record-start", "record-end"} {
-		raw, err := recordingSounds.ReadFile("resources/sounds/" + name + ".wav")
+		raw, err := recordingSounds.ReadFile("sounds/" + name + ".wav")
 		if err != nil {
 			panic(err)
 		}

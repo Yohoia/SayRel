@@ -24,9 +24,9 @@
 | --- | --- | --- |
 | 首页及 Hub 页面 | `DgIickWL.mjs`、`DGFxDefo.js`、原版静态资源与语言目录 | `ui/hub/home*.go`、页面文件、`tokens.go`、`assets/` |
 | 服务商组织与配置 | SayRel `Providers.tsx`、`providers.css`、`providerPresets.ts` | `ui/hub/providers_page.go`、`internal/providers/` |
-| 悬浮条状态和尺寸 | Typeless `BHIm7wKJ.mjs` | `ui/floating/`、`floatingui.go`、`internal/recording/` |
-| 模式提示、快捷键卡、声音 | Typeless `DOsqn1Op.js` | `ui/floating/modes.go`、`recording_feedback.go`、`resources/sounds/` |
-| 答案卡 | Typeless `BKM3Eizp.js` | `ui/hub/answer.go`、`answer_window.go` |
+| 悬浮条状态和尺寸 | Typeless `BHIm7wKJ.mjs` | `ui/floating/`、`internal/app/floatingui.go`、`internal/recording/` |
+| 模式提示、快捷键卡、声音 | Typeless `DOsqn1Op.js` | `ui/floating/modes.go`、`internal/app/recording_feedback.go`、`internal/app/sounds/` |
+| 答案卡 | Typeless `BKM3Eizp.js` | `ui/hub/answer.go`、`internal/app/answer_window.go` |
 
 Typeless 对照文件位于 `Typeless/analysis/beautified/renderer/static/`；参考资料和应用提取产物不纳入 Git 提交。
 
@@ -112,7 +112,7 @@ Typeless 对照文件位于 `Typeless/analysis/beautified/renderer/static/`；�
 本轮执行并通过：
 
 ```sh
-GOCACHE=/private/tmp/mygo-sayrel-gocache go test . ./internal/recording ./internal/settings ./ui/floating -count=1
+GOCACHE=/private/tmp/mygo-sayrel-gocache go test ./internal/app ./internal/recording ./internal/settings ./ui/floating -count=1
 GOCACHE=/private/tmp/mygo-sayrel-gocache go test ./internal/providers ./internal/flow ./ui/hub -count=1
 git diff --check
 ```

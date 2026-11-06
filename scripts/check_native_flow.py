@@ -4,6 +4,7 @@
 Mirrors SayRel's diagnostics/audio/insertion-native.cjs. No recording, model
 requests, user document edits, settings writes, or keychain reads occur.
 """
+import argparse
 import json
 import os
 from pathlib import Path
@@ -13,27 +14,45 @@ import subprocess
 import tempfile
 import time
 
+from go_overlay import add_imports
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build-only", action="store_true", help="Compile the probe without signing or opening an app")
+    args = parser.parse_args()
     original = ROOT / "build/darwin-arm64/SayRel.app"
-    if not original.is_dir():
+    if not args.build_only and not original.is_dir():
         raise SystemExit("Build the signed app first with go tool mygo build")
     with tempfile.TemporaryDirectory(prefix="sayrel-native-flow-") as directory:
         temp = Path(directory).resolve()
         data = temp / "data"
         data.mkdir()
-        source = (ROOT / "main.go").read_text().replace("func main() {", "func productionMain() {", 1)
-        overlay_source = temp / "main.go"
-        overlay_source.write_text(source + "\n" + (ROOT / "scripts/native_flow_probe.go.txt").read_text())
+        lifecycle = ROOT / "internal/app/lifecycle.go"
+        source = lifecycle.read_text()
+        source = add_imports(source, ("encoding/json", "os", "time", "log",
+                                     "github.com/egoist/mygo", "github.com/egoist/mygo/ui",
+                                     "github.com/yohoia/mygo-sayrel/native",
+                                     "github.com/yohoia/mygo-sayrel/internal/insertion"))
+        overlay_source = temp / "lifecycle.go"
+        overlay_source.write_text(source + "\n" + (ROOT / "scripts/fixtures/native_flow_probe.go.txt").read_text())
         subprocess.run(["gofmt", "-w", str(overlay_source)], check=True)
+        entrypoint = temp / "main.go"
+        entrypoint.write_text('package main\nimport "github.com/yohoia/mygo-sayrel/internal/app"\n'
+                              'func main() { app.RunNativeProbe() }\n')
         overlay = temp / "overlay.json"
-        overlay.write_text(json.dumps({"Replace": {str(ROOT / "main.go"): str(overlay_source)}}))
+        overlay.write_text(json.dumps({"Replace": {str(lifecycle): str(overlay_source),
+                                                   str(ROOT / "main.go"): str(entrypoint)}}))
+        env = dict(os.environ, GOCACHE="/private/tmp/mygo-sayrel-gocache")
+        if args.build_only:
+            subprocess.run(["go", "build", "-overlay", str(overlay), "-o", str(temp / "native-flow-test"), "."], cwd=ROOT, env=env, check=True)
+            print("PASS native insertion probe compiled (not launched)")
+            return
         bundle = temp / "SayRel Acceptance.app"
         shutil.copytree(original, bundle)
         binary = bundle / "Contents/MacOS/SayRel"
-        env = dict(os.environ, GOCACHE="/private/tmp/mygo-sayrel-gocache")
         subprocess.run(["go", "build", "-overlay", str(overlay), "-o", str(binary), "."], cwd=ROOT, env=env, check=True)
         config = json.loads((ROOT / "mygo.json").read_text())
         subprocess.run(["codesign", "--force", "--deep", "--options", "runtime", "--sign",

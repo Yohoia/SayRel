@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yohoia/mygo-sayrel/internal/history"
 	"github.com/yohoia/mygo-sayrel/internal/providers"
+	"github.com/yohoia/mygo-sayrel/internal/websearch"
 )
 
 // Route is a sidebar page. Providers is the requested addition to the
@@ -162,6 +163,10 @@ type App struct {
 	providers                providers.ServiceProviders
 	onSaveProviders          func(providers.ServiceProviders) error
 	providerTab              int
+	webSearch                websearch.Config
+	webSearchSaved           websearch.Config
+	onSaveWebSearch          func(websearch.Config) error
+	webSearchMessage         string
 	unavailableProviders     []string
 	providerDialog           bool
 	providerDraft            providers.Profile

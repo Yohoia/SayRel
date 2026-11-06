@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/yohoia/mygo-sayrel/internal/grounding"
+	"github.com/yohoia/mygo-sayrel/internal/webaction"
 )
 
 // Status mirrors HISTORY_STATUS.
@@ -62,13 +64,16 @@ type DeliveryTiming struct {
 
 // AIResult mirrors aiResult.
 type AIResult struct {
-	Text     string `json:"text"`
-	Delivery string `json:"delivery,omitempty"`
+	Text           string              `json:"text"`
+	Delivery       string              `json:"delivery,omitempty"`
+	ExternalAction *webaction.Action   `json:"external_action,omitempty"`
+	WebMetadata    *grounding.Metadata `json:"web_metadata,omitempty"`
 }
 
 // Meta is the modeMeta JSON: the layered record of one voice flow.
 type Meta struct {
 	Transcript       string          `json:"transcript,omitempty"`
+	SelectedText     string          `json:"selected_text,omitempty"`
 	DetectedLanguage string          `json:"detectedLanguage,omitempty"`
 	Asr              *Asr            `json:"asr,omitempty"`
 	Refinement       *Refinement     `json:"refinement,omitempty"`

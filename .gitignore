@@ -7,3 +7,8 @@ mygo_windows_*.syso
 
 # Third-party reference material (Typeless app bundle and extracted sources)
 /Typeless/
+
+# Local verification evidence and Python caches
+/.oil-ui/
+__pycache__/
+*.py[cod]
