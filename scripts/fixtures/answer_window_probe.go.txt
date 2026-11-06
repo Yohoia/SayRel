@@ -1,0 +1,95 @@
+// Appended to lifecycle.go by check_answer_window.py. Uses the real answer
+// window, but never starts audio, providers, input listeners, or persistence.
+func RunAnswerWindowProbe() {
+	mygo.App.SetName("SayRel Answer Window Probe")
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { appQuitting.Store(true) })
+	mygo.App.WhenReady(func() {
+		if os.Getenv("SAYREL_PROBE_COVER") == "1" {
+			startAnswerWindowCover()
+			return
+		}
+		card := newAnswerWindow()
+		go func() {
+			report := map[string]any{"syntheticOnly": true, "passed": true}
+			defer func() {
+				raw, _ := json.MarshalIndent(report, "", "  ")
+				_ = os.WriteFile(os.Getenv("SAYREL_PROBE_REPORT"), raw, 0600)
+				mygo.App.Quit()
+			}()
+			for _, scenario := range []string{"background", "reopen", "covered", "application_hidden"} {
+				mygo.RunOnMain(func() {
+					card.win.Hide()
+					if scenario == "application_hidden" {
+						mygo.App.Hide()
+					}
+				})
+				_ = os.WriteFile(os.Getenv("SAYREL_PROBE_COVER_REQUEST"), []byte(scenario), 0600)
+				ready := false
+				deadline := time.Now().Add(3 * time.Second)
+				for time.Now().Before(deadline) {
+					raw, _ := os.ReadFile(os.Getenv("SAYREL_PROBE_COVER_READY"))
+					if string(raw) == scenario && !mygo.App.IsActive() {
+						ready = true
+						break
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+				if !ready {
+					report["passed"] = false
+					report["reason"] = "owned_cover_not_foreground"
+					return
+				}
+				beforeActive := mygo.App.IsActive()
+				card.Show(hub.AnswerPayload{UserPrompt: "Synthetic Fn+Space question", Answer: "Synthetic answer window check."})
+				time.Sleep(200 * time.Millisecond)
+				mygo.RunOnMain(func() {
+					window := objc.ID(card.win.NativeHandle())
+					application := objc.ID(objc.GetClass("NSApplication")).Send(objc.RegisterName("sharedApplication"))
+					visible := window.Send(objc.RegisterName("isVisible")) != 0
+					onScreen := window.Send(objc.RegisterName("occlusionState"))&2 != 0
+					hidden := application.Send(objc.RegisterName("isHidden")) != 0
+					level := int(window.Send(objc.RegisterName("level")))
+					report[scenario] = map[string]any{"beforeActive": beforeActive, "visible": visible, "onScreen": onScreen, "appHidden": hidden,
+						"appActive": mygo.App.IsActive(), "key": card.win.IsFocused(), "level": level}
+					if beforeActive || !visible || !onScreen || hidden {
+						report["passed"] = false
+					}
+				})
+			}
+		}()
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// This second owned process is the foreground app throughout each test. It
+// contains only a blank synthetic window; no external application is driven.
+func startAnswerWindowCover() {
+	area := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).WorkArea
+	cover := mygo.NewWindow(mygo.WindowOptions{Title: "Synthetic foreground cover", Frameless: true,
+		X: area.X, Y: area.Y, Width: area.Width, Height: area.Height, Hidden: true, BackgroundColor: "#eeeeee"})
+	go func() {
+		last := ""
+		for {
+			raw, _ := os.ReadFile(os.Getenv("SAYREL_PROBE_COVER_REQUEST"))
+			request := string(raw)
+			if request != "" && request != last {
+				mygo.RunOnMain(func() {
+					level := 0
+					if request == "covered" {
+						level = 25
+					}
+					objc.ID(cover.NativeHandle()).Send(objc.RegisterName("setLevel:"), level)
+					cover.Show()
+					cover.Focus()
+				})
+				if mygo.App.IsActive() {
+					_ = os.WriteFile(os.Getenv("SAYREL_PROBE_COVER_READY"), raw, 0600)
+					last = request
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+}

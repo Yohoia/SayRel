@@ -75,7 +75,11 @@ func (a *answerWindow) Show(payload hub.AnswerPayload) {
 		a.height = 800
 		a.positionLocked()
 		a.mu.Unlock()
-		a.win.Show()
+		setAnswerPanelLevel(a.win)
+		// On macOS ShowInactive orders across applications, even while SayRel
+		// is hidden; then give this panel the keyboard. Show alone only uses
+		// makeKeyAndOrderFront and can leave a background panel occluded.
+		a.win.ShowInactive()
 		a.win.Focus()
 	})
 }

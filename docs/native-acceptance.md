@@ -77,3 +77,13 @@ GOCACHE=/private/tmp/mygo-sayrel-gocache go test -race ./... -count=1
 同时确认 mygo dev 默认临时签名的指定要求仅包含当前二进制 cdhash；改用本机已有 `SayRel Local Signing` 后，指定要求稳定为应用 identifier 与证书指纹。后续开发启动命令使用 `go tool mygo dev -sign 'SayRel Local Signing'`。不更改系统信任策略，不自动把界面标为已授权。
 
 实机复核：用户明确允许重新授予当前开发版辅助功能权限，并亲自完成触控 ID 验证后，通过系统设置添加当前 `.mygo/dev/darwin-arm64/SayRel Dev.app`，确认开关开启。引导页的辅助功能“允许”按钮已消失，随后实际窗口显示首页。本轮未重做外部应用插入或主动录音测试。
+
+## 2026-11-06：答案卡后台显示与置顶
+
+用户反馈 Fn+Space 返回答案后，有时需要点击 Dock 才能看见答案卡。对照 Typeless `analysis/deobfuscated/main.index.deobf.js:13898`，答案卡使用 `setAlwaysOnTop(true, "screen-saver", 1)`，并跨工作区、全屏显示；原有移植只使用 mygo 的 `AlwaysOnTop`，在 macOS 上实际为普通浮动层级 `3`。
+
+`internal/app/answer_panel_darwin.go` 从 CoreGraphics 查询屏保层级并加一，与原版一致；每次展示前恢复该层级。显示先使用 mygo `ShowInactive`（macOS `orderFrontRegardless`）跨应用前置，再 `Focus` 使答案卡可交互，避免仅调用 `makeKeyAndOrderFront` 时后台面板仍被遮挡。保留已有跨工作区与全屏辅助面板配置。
+
+回归命令：`python3 scripts/check_answer_window.py`。脚本通过 Go overlay 调用真实 `answerWindow.Show`，另起一个自有测试进程保持前台，依次检查后台返回、关闭后重开、浮层覆盖、应用隐藏后返回。检查原生 `occlusionState`，不只检查 `IsVisible`。所有进程、文件均为临时测试对象，不读取设置、凭据或用户文档，不调用录音、模型和插入服务。
+
+对照命令：`python3 scripts/check_answer_window.py --baseline-ref 339197e`。旧版在浮层覆盖场景为 `visible=true, onScreen=false, level=3`；修复后为 `onScreen=true, level=1001`。独立前台测试还捕获过仅提高层级时应用隐藏后未显示，补充跨应用前置后通过。本轮没有重新执行真实 Fn+Space 录音，也没有实测多显示器或全屏 Space 切换。
