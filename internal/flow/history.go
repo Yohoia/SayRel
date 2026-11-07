@@ -100,8 +100,17 @@ func (c *Controller) PrepareHistoryRetry(ctx context.Context, id string, refine 
 	if refine && strings.TrimSpace(meta.Transcript) == "" {
 		return recording.Input{}, errors.New("No original transcript is available for this dictation")
 	}
-	input := recording.Input{Kind: recording.InputAudio, Mode: recording.Mode(row.Mode), DurationMs: int64(row.Duration), Config: config, Context: savedRetryContext(row.AudioContext, config)}
-	refinementOnly := (refine || meta.Refinement != nil && meta.Refinement.Kind == "fallback") && strings.TrimSpace(meta.Transcript) != ""
+	mode := recording.Mode(row.Mode)
+	switch row.Mode {
+	case "voice_command":
+		mode = recording.ModeAskAnything
+	case "voice_translation":
+		mode = recording.ModeTranslation
+	}
+	input := recording.Input{Kind: recording.InputAudio, Mode: mode, DurationMs: int64(row.Duration), Config: config, Context: savedRetryContext(row.AudioContext, config)}
+	// History's original Retry always reprocesses saved audio. The local
+	// refinement-only adapter is reserved for an explicit internal request.
+	refinementOnly := refine && strings.TrimSpace(meta.Transcript) != ""
 	if refinementOnly {
 		p, _, selected, err := providers.SelectedProvider(config.Providers, providers.ServiceRefinement)
 		if err != nil || !selected || providers.ProviderConfigurationIssue(p) != "" {

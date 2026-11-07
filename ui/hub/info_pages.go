@@ -3,6 +3,7 @@ package hub
 import (
 	"github.com/egoist/mygo/ui"
 	"math"
+	"net/url"
 )
 
 // D51/T51 and k51: compact 24/32 headers, 24px gap, plain settings rows.
@@ -44,7 +45,7 @@ func (a *App) helpSection(c *ui.Context, p palette) {
 				}
 			})
 			linkSetting(c, p, "help-center", "帮助中心", "https://typeless.com/help")
-			linkSetting(c, p, "release-notes", "版本说明", "https://typeless.com/help/release-notes/macos?lang=zh-CN")
+			linkSetting(c, p, "release-notes", "版本说明", "https://typeless.com/help/release-notes/macos?lang="+url.QueryEscape(c.Locale()))
 		})
 	})
 }

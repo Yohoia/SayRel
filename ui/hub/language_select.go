@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yohoia/mygo-sayrel/ui/locale"
 )
 
 type languageChoice struct {
@@ -49,6 +50,17 @@ var languageChoices = func() []languageChoice {
 }()
 
 func languageLabel(c *ui.Context, code string) string {
+	key := "language_selector__option__" + strings.ReplaceAll(strings.ToLower(code), "-", "_")
+	if !strings.HasPrefix(c.Locale(), "en") && locale.Canonical(c.Locale()) != "zh-CN" {
+		if label := locale.Text(c.Locale(), key); label != "" {
+			return label
+		}
+	}
+	if code == "en" || code == "es" || code == "fr" {
+		if label := locale.Text(c.Locale(), key); label != "" {
+			return label
+		}
+	}
 	for _, l := range languageChoices {
 		if l.Code == code {
 			if strings.HasPrefix(c.Locale(), "zh") {
@@ -212,10 +224,7 @@ func languageDropdown(c *ui.Context, p palette, key, title, current string, opti
 						item.Children(func() {
 							ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(4).AlignItems(ui.Start).Children(func() {
 								ui.Text(c, option.Native).FontSize(14).FixedLineHeight(16).TextColor(p.textSecondary)
-								local := option.English
-								if strings.HasPrefix(c.Locale(), "zh") {
-									local = option.Chinese
-								}
+								local := languageLabel(c, option.Code)
 								ui.Text(c, local).FontSize(12).FixedLineHeight(14).TextColor(p.textTertiary)
 							})
 							if slices.Contains(selected, option.Code) {

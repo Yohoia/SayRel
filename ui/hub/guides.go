@@ -2,7 +2,6 @@ package hub
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/yohoia/mygo-sayrel/internal/recording"
 )
@@ -33,12 +32,11 @@ type guideState struct {
 	ready, completed                                        bool
 }
 
-// Steps are copied from SayRel shared/featureTour.ts. Account, subscription
-// and acquisition screens are outside this project's agreed scope.
+// DgIickWL.mjs bH1/wH1/TH1: the three original feature-tour sequences.
 var guideSteps = map[string][]string{
 	"dictate":   {"intro", "shortcut", "example", "example", "example", "example", "done"},
 	"translate": {"intro", "shortcut", "languages", "example", "done"},
-	"ask":       {"intro", "shortcut", "example", "example", "example", "done"},
+	"ask":       {"intro", "shortcut", "example", "example", "example", "example", "done"},
 }
 
 func (a *App) SetGuideActions(actions GuideActions) { a.guideActions = actions }
@@ -131,7 +129,7 @@ func (a *App) setTourStep(index int) {
 	a.guide.issueService = ""
 	if a.guideStep() == "example" {
 		a.guide.sequence++
-		example := practiceExample(a.guide.feature, a.guideExampleIndex(), strings.HasPrefix(a.settings.Language, "zh"))
+		example := practiceExample(a.guide.feature, a.guideExampleIndex(), a.settings.Language)
 		target := recording.PracticeTarget{ID: fmt.Sprintf("%s-%d-%d", a.guide.feature, a.guide.index, a.guide.sequence), SelectedText: example.selected}
 		switch a.guide.feature {
 		case "dictate":
@@ -141,7 +139,7 @@ func (a *App) setTourStep(index int) {
 			target.Kind, target.Mode = "translation", recording.ModeTranslation
 		case "ask":
 			target.Kind, target.Mode = "question", recording.ModeAskAnything
-			if a.guideExampleIndex() == 0 {
+			if a.guideExampleIndex() <= 1 {
 				target.Kind = "rewrite"
 			}
 		}

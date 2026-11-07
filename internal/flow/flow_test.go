@@ -413,8 +413,19 @@ func TestProcessTracksDictionaryLearning(t *testing.T) {
 	}))
 	defer deepseek.Close()
 
-	cfg := testConfig(qwen.URL, deepseek.URL)
-	cfg.DictionaryLearning = true
+	// Exercise the persisted setting bridge, not a directly enabled Config:
+	// disconnecting ConfigFromSettings used to silently disable this chain.
+	path := t.TempDir() + "/settings.json"
+	store := settings.NewStore(path)
+	prefs := store.Get()
+	prefs.DictionaryLearning = true
+	prefs.HistoryEnabled = false
+	if err := store.Save(prefs); err != nil {
+		t.Fatal(err)
+	}
+	loaded := settings.NewStore(path).Get()
+	loaded.ServiceProviders = testConfig(qwen.URL, deepseek.URL).Providers
+	cfg := ConfigFromSettings(loaded)
 	learningSink := &fakeLearning{snapshot: &insertion.InputSnapshot{TargetID: "t1", HasFocus: true}}
 	c := New(cfg, insertion.New(&verifiedBackend{}))
 	c.SetLearning(learningSink)
@@ -438,6 +449,21 @@ func TestProcessTracksDictionaryLearning(t *testing.T) {
 	}
 	if tracked.HistoryID != nil {
 		t.Fatalf("history id = %v, want nil when history disabled", tracked.HistoryID)
+	}
+	prefs.DictionaryLearning = false
+	if err := store.Save(prefs); err != nil {
+		t.Fatal(err)
+	}
+	c.SetConfigSource(func() Config {
+		current := settings.NewStore(path).Get()
+		current.ServiceProviders = cfg.Providers
+		return ConfigFromSettings(current)
+	})
+	_, err = c.Process(context.Background(), &recording.Session{ID: "s2", AsrRequestID: "ar2"}, recording.Input{
+		Kind: recording.InputAudio, PCM: []float32{0.1}, Mode: recording.ModeVoiceTranscript, DurationMs: 100,
+	})
+	if err != nil || learningSink.captured != 1 || len(learningSink.tracked) != 1 {
+		t.Fatalf("disabled preference still started learning: captures=%d, tracks=%d, err=%v", learningSink.captured, len(learningSink.tracked), err)
 	}
 }
 
@@ -466,7 +492,6 @@ func TestDefaultConfig(t *testing.T) {
 func TestConfigFromSettings(t *testing.T) {
 	s := settings.Defaults()
 	s.DictationMode = recording.ModeTranslation
-	s.PolishLevel = "strong"
 	s.AutoPunctuation = false
 	s.ServiceProviders = providers.ServiceProviders{
 		Profiles: []providers.Profile{{ID: "asr-aliyun_qwen", Enabled: true}},
@@ -476,7 +501,7 @@ func TestConfigFromSettings(t *testing.T) {
 	if got.DictationMode != recording.ModeTranslation {
 		t.Fatalf("DictationMode = %q", got.DictationMode)
 	}
-	if got.PolishLevel != "strong" || got.AutoPunctuation {
+	if got.PolishLevel != "light" || got.WritingStyle != "neutral" || got.CustomInstructions != "" || got.AutoPunctuation {
 		t.Fatalf("mapped settings = %+v", got)
 	}
 	if len(got.Providers.Profiles) != 1 || got.Providers.Profiles[0].ID != "asr-aliyun_qwen" {

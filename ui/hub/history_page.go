@@ -94,8 +94,8 @@ func (a *App) historyPage(c *ui.Context, p palette) {
 	})
 }
 
-var retentionDays = []int{0, 1, 7, 30, 365, -1}
-var retentionLabels = []string{"从不", "24 小时", "1 周", "1 个月", "1 年", "永远"}
+var retentionDays = []int{-1, 365, 30, 7, 1, 0}
+var retentionLabels = []string{"永远", "1 年", "1 个月", "1 周", "24 小时", "从不"}
 
 func (a *App) historyPrivacyPanel(c *ui.Context, p palette) {
 	ui.Column(c).Padding(12).Gap(12).Radius(8).Background(p.fillContainerThin).Children(func() {
@@ -104,13 +104,13 @@ func (a *App) historyPrivacyPanel(c *ui.Context, p palette) {
 				historyLabel(c, p, "history", "保存历史")
 				hubText(c, "选择在此设备上保留历史记录的时间。").FontSize(14).FixedLineHeight(20).TextColor(p.textSecondary)
 			})
-			index := 5
+			index := 0
 			if !a.settings.HistoryEnabled {
-				index = 0
+				index = len(retentionDays) - 1
 			} else {
-				for i, d := range retentionDays[1:] {
-					if d == a.settings.HistoryRetentionDays {
-						index = i + 1
+				for i, d := range retentionDays {
+					if d > 0 && d == a.settings.HistoryRetentionDays {
+						index = i
 					}
 				}
 			}
@@ -159,16 +159,19 @@ func (a *App) historyRecord(c *ui.Context, p palette, r history.Record) {
 		}
 		row.Children(func() {
 			at, _ := time.Parse(time.RFC3339Nano, r.CreatedAt)
-			hubText(c, at.Local().Format("03:04 PM")).Width(60).Shrink(0).MaxLines(1).Padding(4, 0, 0, 0).FontSize(12).FixedLineHeight(20).TextColor(p.textTertiary)
+			hubText(c, at.Local().Format("03:04 PM")).Width(52).Shrink(0).NoWrap().Padding(4, 0, 0, 0).FontSize(12).FixedLineHeight(20).TextColor(p.textTertiary)
 			var meta history.Meta
 			_ = json.Unmarshal(r.ModeMeta, &meta)
 			busy := a.historyWork.id != ""
 			hasAudio := historyAudioExists(r)
-			text, color := r.RefinedText, p.textPrimary
-			if r.Status == history.StatusFailed {
+			ask := r.Mode == "ask_anything" || r.Mode == "voice_command"
+			content := historyDisplayText(r, meta)
+			showText := content != "" && (ask || r.Status != history.StatusFailed && r.Status != history.StatusCancelled)
+			text, color := content, p.textPrimary
+			if r.Status == history.StatusFailed && (!ask || content == "") {
 				text = "转录失败"
 				color = c.Theme().Danger
-			} else if r.Status == history.StatusCancelled {
+			} else if r.Status == history.StatusCancelled && (!ask || content == "") {
 				text = "已取消"
 				color = p.textTertiary
 			} else if text == "" {
@@ -176,7 +179,7 @@ func (a *App) historyRecord(c *ui.Context, p palette, r history.Record) {
 				color = p.textTertiary
 			}
 			if a.historyWork.id == r.ID {
-				if a.historyWork.kind == "refine" || a.historyWork.kind == "retry" && meta.Refinement != nil && meta.Refinement.Kind == "fallback" {
+				if a.historyWork.kind == "refine" {
 					text = "正在重新润写…"
 				} else if a.historyWork.kind == "retry" {
 					text = "正在重新处理音频…"
@@ -188,58 +191,32 @@ func (a *App) historyRecord(c *ui.Context, p palette, r history.Record) {
 					hubText(c, "润写失败，已使用原始转写。").FontSize(12).TextColor(p.textSecondary).Wrap()
 				}
 			})
-			ui.Row(c).Shrink(0).Children(func() {
-				playing := a.playback.id == r.ID && a.playback.player != nil && a.playback.player.Playing()
-				playLabel := "播放录音"
-				if playing {
-					playLabel = "暂停播放"
-				}
-				if pillButton(c, p, "play-"+r.ID, playLabel, false).BorderWidth(0).Disabled(!hasAudio || busy || a.historyActions.OpenAudio == nil).Clicked() {
-					if a.playback.id == r.ID && a.playback.player != nil {
-						if playing {
-							a.playback.player.Pause()
-						} else {
-							a.playback.player.Play()
-							a.playback.startedAt = time.Now()
-							a.startPlaybackTicks()
-						}
-					} else {
-						a.runHistoryAction(r, "play", "")
+			actions := ui.Row(c).Shrink(0)
+			if !row.Hovered() && showText && a.historyWork.id != r.ID {
+				actions.Opacity(0)
+			}
+			actions.Children(func() {
+				if !showText {
+					if pillButton(c, p, "retry-"+r.ID, "重试转录", false).Disabled(busy || !hasAudio || a.historyActions.Retry == nil).Clicked() {
+						a.runHistoryAction(r, "retry", "")
 					}
 				}
-				if r.Mode == "voice_transcript" && meta.Transcript != "" {
-					if pillButton(c, p, "details-"+r.ID, "查看详情", false).BorderWidth(0).Clicked() {
-						copy := r
-						a.historyDetail = &copy
-					}
-				}
-				if (r.Mode == "ask_anything" || r.Mode == "voice_command") && r.RefinedText != "" {
+				if ask && meta.AIResult != nil && (r.RefinedText != "" || meta.AIResult.Delivery == "external") {
 					if pillButton(c, p, "view-answer-"+r.ID, "查看答案", false).BorderWidth(0).Clicked() {
 						var meta history.Meta
 						_ = json.Unmarshal(r.ModeMeta, &meta)
-						payload := AnswerPayload{UserPrompt: meta.Transcript, SelectedText: meta.SelectedText, Answer: r.RefinedText, Insertion: historyInsertion(meta.Insertion)}
-						if meta.AIResult != nil {
-							payload.WebMetadata = meta.AIResult.WebMetadata
-						}
-						a.answer = NewAnswerView(payload, func() { a.answerDialog = false })
-						a.answerDialog = true
+						a.openHistoryAnswer(r, meta)
 					}
 				}
-				if compactIcon(c, p, "copy-"+r.ID, "复制转录", "copy").Disabled(r.RefinedText == "").Clicked() {
-					c.WriteClipboard(r.RefinedText)
+				if !ask {
+					if compactIcon(c, p, "copy-"+r.ID, "复制转录", "copy").Disabled(r.RefinedText == "").Clicked() {
+						c.WriteClipboard(r.RefinedText)
+					}
 				}
 				compactIcon(c, p, "more-"+r.ID, "更多操作", "more").Menu(func(m *ui.Menu) {
-					retryLabel := "重试转录"
-					savedFallback := meta.Refinement != nil && meta.Refinement.Kind == "fallback" && meta.Transcript != ""
-					if savedFallback {
-						retryLabel = "重试润写"
-					}
-					if m.Item(localized(c, retryLabel)).Disabled(busy || a.historyActions.Retry == nil || !hasAudio && !savedFallback).Chosen() {
-						a.runHistoryAction(r, "retry", "")
-					}
-					if r.Mode == "voice_transcript" && meta.Transcript != "" {
-						if m.Item(localized(c, "使用当前设置重新润写")).Disabled(busy || a.historyActions.Retry == nil).Chosen() {
-							a.runHistoryAction(r, "refine", "")
+					if showText {
+						if m.Item(localized(c, "重试转录")).Disabled(busy || a.historyActions.Retry == nil || !hasAudio).Chosen() {
+							a.runHistoryAction(r, "retry", "")
 						}
 					}
 					if m.Item(localized(c, "下载音频")).Disabled(busy || !hasAudio || a.historyActions.ExportAudio == nil).Chosen() {
@@ -260,10 +237,21 @@ func (a *App) historyRecord(c *ui.Context, p palette, r history.Record) {
 				})
 			})
 		})
-		if a.playback.id == r.ID && a.playback.player != nil {
-			ui.Column(c).Padding(0, 12, 8, 96).Children(func() { a.historyPlayer(c, p, r) })
-		}
 	})
+}
+
+// kf1 uses ai_result.user_prompt in Ask history, keeping the answer in its
+// card. Older local records keep their spoken prompt in meta.transcript.
+func historyDisplayText(r history.Record, meta history.Meta) string {
+	if r.Mode == "ask_anything" || r.Mode == "voice_command" {
+		if meta.AIResult != nil && meta.AIResult.UserPrompt != "" {
+			return meta.AIResult.UserPrompt
+		}
+		if meta.Transcript != "" {
+			return meta.Transcript
+		}
+	}
+	return r.RefinedText
 }
 
 func historyDate(value string) string {
@@ -279,7 +267,7 @@ func historyDate(value string) string {
 	if at.Format("2006-01-02") == now.AddDate(0, 0, -1).Format("2006-01-02") {
 		return "昨天"
 	}
-	return at.Format("2006年1月2日")
+	return at.Format("January 2, 2006") // Typeless VH1: MMMM D, YYYY.
 }
 
 func (a *App) libraryErrorRow(c *ui.Context, p palette) {

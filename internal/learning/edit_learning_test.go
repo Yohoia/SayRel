@@ -57,6 +57,9 @@ func TestCorrectedWords(t *testing.T) {
 		{"hello world", "hello there", nil},
 		{"foo", "bar", nil},
 		{"今天天气很好", "今天天气很好", nil},
+		{"今天下午我准备去商店买几本书，然后回家整理项目记录。", "今天下午我准备去青nan买几本书，然后回家整理项目记录。", nil},
+		{"今天下午我准备去商店买几本书，然后回家整理项目记录。", "今天下午我准备去青煵书店买几本书，然后回家整理项目记录。", []string{"青煵书店"}},
+		{"😀今天下午我准备去商店买几本书，然后回家整理项目记录。", "😀今天下午我准备去青煵书店买几本书，然后回家整理项目记录。", []string{"青煵书店"}},
 	}
 	for _, c := range cases {
 		got := CorrectedWords(c.inserted, c.edited)

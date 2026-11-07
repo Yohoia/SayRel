@@ -4,6 +4,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -45,7 +46,8 @@ func (a *App) selectedMicLabel() string {
 			return d.Label
 		}
 	}
-	return "未知设备"
+	// wd resolves a disconnected selection to the system-default row.
+	return autoMicLabel(a.settings)
 }
 
 // microphoneDialog is xa (DyuUATRn.js:1330-1490) over dn: 448 wide, the
@@ -104,7 +106,7 @@ func (a *App) microphoneDialog(c *ui.Context, p palette) {
 // ("(Virtual)", "communication"), and recommended devices come first.
 func microphoneDevices(devices []MicDevice) []MicDevice {
 	out := slices.DeleteFunc(slices.Clone(devices), func(d MicDevice) bool {
-		return d.Label == "" || d.Transport == "virtual" || communicationLabel.MatchString(d.Label)
+		return d.Label == "" || d.Transport == "virtual" || strings.Contains(d.Label, "(Virtual)") || communicationLabel.MatchString(d.Label)
 	})
 	slices.SortStableFunc(out, func(x, y MicDevice) int {
 		_, rx := microphoneDescription(x)

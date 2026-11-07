@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,9 +12,11 @@ import (
 	"github.com/yohoia/mygo-sayrel/internal/audio"
 	"github.com/yohoia/mygo-sayrel/internal/history"
 	"github.com/yohoia/mygo-sayrel/internal/insertion"
+	"github.com/yohoia/mygo-sayrel/internal/webaction"
 )
 
 type HistoryActions struct {
+	OpenURL     func(string) error
 	Retry       func(id string, refine bool) error
 	ExportAudio func(id, title string) (canceled bool, err error)
 	OpenAudio   func(id string) (io.ReadSeekCloser, error)
@@ -139,15 +140,6 @@ func (a *App) collectHistoryActions() {
 		}
 		if result.kind == "retry" || result.kind == "refine" {
 			a.refreshLibrary()
-			if a.historyDetail != nil {
-				for _, r := range a.records {
-					if r.ID == a.historyDetail.ID {
-						copy := r
-						a.historyDetail = &copy
-						break
-					}
-				}
-			}
 		}
 		if !result.canceled && a.historyWork.message != "" {
 			kind := ToastSuccess
@@ -215,53 +207,44 @@ func audioTime(seconds float64) string {
 	return fmt.Sprintf("%02d:%02d", s/60, s%60)
 }
 
-func (a *App) historyDetails(c *ui.Context, p palette) {
-	if a.historyDetail == nil {
-		return
-	}
-	r := *a.historyDetail
-	var meta history.Meta
-	_ = json.Unmarshal(r.ModeMeta, &meta)
-	open := true
-	smallDialog(c, p, &open, "转写详情", 640, func() {
-		if a.historyWork.message != "" {
-			color := p.textSecondary
-			if a.historyWork.err {
-				color = c.Theme().Danger
-			}
-			hubText(c, a.historyWork.message).FontSize(14).TextColor(color).Wrap()
-		}
-		scroll(c.Key("history-details")).MaxHeight(350).Children(func() {
-			ui.Column(c).Gap(12).Children(func() {
-				if message := insertion.StatusText(historyInsertion(meta.Insertion)); message != nil {
-					hubText(c, *message).FontSize(13).FixedLineHeight(21).TextColor(p.errorMain).Wrap()
-				}
-				if meta.Refinement != nil && meta.Refinement.Kind == "fallback" {
-					hubText(c, "Text refinement failed. Your original transcript is available. Retry refinement to open the revised text in a card.").FontSize(13).FixedLineHeight(21).TextColor(p.textSecondary).Wrap()
-				}
-				for _, part := range []struct{ title, text string }{{"原始转写", meta.Transcript}, {"润写结果", r.RefinedText}} {
-					hubText(c, part.title).FontSize(14).FontWeight(500).TextColor(p.textSecondary)
-					ui.Text(c, part.text).FontSize(14).FixedLineHeight(22).TextColor(p.textPrimary).Wrap().Selectable()
-				}
-			})
-		})
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			if pillButton(c, p, "detail-refine-"+r.ID, "使用当前设置重新润写", false).Disabled(a.historyWork.id != "" || a.historyActions.Retry == nil || meta.Transcript == "").Clicked() {
-				a.runHistoryAction(r, "refine", "")
-			}
-			if pillButton(c, p, "detail-copy-"+r.ID, "复制文本", true).Clicked() {
-				c.WriteClipboard(r.RefinedText)
-			}
-		})
-	})
-	if !open {
-		a.historyDetail = nil
-	}
-}
-
 func historyInsertion(value *history.Insertion) *insertion.Outcome {
 	if value == nil {
 		return nil
 	}
 	return &insertion.Outcome{Verification: insertion.Verification(value.Verification), Method: insertion.Method(value.Method), OK: value.OK, Error: value.Error}
+}
+
+// openHistoryAnswer mirrors Typeless's history view callback: explicit URL
+// actions open the browser; other answers reopen the saved answer card.
+func (a *App) openHistoryAnswer(r history.Record, meta history.Meta) {
+	if result := meta.AIResult; result != nil && result.ExternalAction != nil && (result.ExternalAction.Type == "open_url" || result.ExternalAction.Type == "" && result.Delivery == "external") {
+		spoken := meta.Transcript
+		if spoken == "" {
+			spoken = result.UserPrompt
+		}
+		target, err := webaction.CanonicalTarget(result.ExternalAction.Target, spoken)
+		if err == nil {
+			if a.historyActions.OpenURL == nil {
+				err = errors.New("Could not open this URL")
+			} else {
+				err = a.historyActions.OpenURL(target)
+			}
+		}
+		if err != nil {
+			a.historyWork.message, a.historyWork.err = err.Error(), true
+		}
+		return
+	}
+	payload := AnswerPayload{UserPrompt: meta.Transcript, SelectedText: meta.SelectedText, Answer: r.RefinedText, Insertion: historyInsertion(meta.Insertion)}
+	if meta.AIResult != nil {
+		if meta.AIResult.UserPrompt != "" {
+			payload.UserPrompt = meta.AIResult.UserPrompt
+		}
+		if meta.AIResult.Text != "" {
+			payload.Answer = meta.AIResult.Text
+		}
+		payload.WebMetadata = meta.AIResult.WebMetadata
+	}
+	a.answer = NewAnswerView(payload, func() { a.answerDialog = false })
+	a.answerDialog = true
 }

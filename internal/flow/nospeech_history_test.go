@@ -52,8 +52,8 @@ func TestRecordNoSpeechStoresFailedRowAndAudio(t *testing.T) {
 				}
 				return
 			}
-			if row == nil || row.Status != history.StatusFailed || row.Mode != string(recording.ModeAskAnything) || row.Duration != 6000 {
-				t.Fatalf("row = %+v, want failed ask_anything 6000ms", row)
+			if row == nil || row.Status != history.StatusFailed || row.Mode != "voice_command" || row.Duration != 6000 {
+				t.Fatalf("row = %+v, want error voice_command 6000ms", row)
 			}
 			if gotAudio := len(sink.writes["silent"]) > 0; gotAudio != tc.wantAudio {
 				t.Fatalf("audio saved = %v, want %v", gotAudio, tc.wantAudio)

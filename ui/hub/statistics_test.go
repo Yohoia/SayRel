@@ -98,13 +98,13 @@ func TestInsightsNavigationAndScreenshots(t *testing.T) {
 		tt.SetLocale("zh-CN")
 		tt.SetDark(dark)
 		tt.Advance(time.Second)
-		// One home layout: shortcuts and heatmap left, usage stats right.
-		for _, label := range []string{"说话，不要打字", "活跃天数", "当前连续天数", "最长连续天数", "口述", "翻译", "问任何问题", "12.3K", "1", "小时", "14", "分钟", "167", "每分钟字数"} {
+		// ey1: insight tiles and activity left, compact shortcuts right.
+		for _, label := range []string{"洞察", "个性化", "查看报告", "说话，不要打字", "活跃天数", "当前连续天数", "最长连续天数", "口述", "翻译", "问任何问题", "12.3K", "1", "小时", "14", "分钟", "167", "每分钟字数"} {
 			if !tt.HasText(label) {
 				t.Errorf("home missing %q", label)
 			}
 		}
-		for _, label := range []string{"洞察", "个性化", "查看报告", "热门使用案例", "Gmail"} {
+		for _, label := range []string{"Gmail", "杂乱的想法 → 清晰的文字"} {
 			if tt.HasText(label) {
 				t.Errorf("home must not show %q", label)
 			}
@@ -153,7 +153,8 @@ func TestInsightsNavigationAndScreenshots(t *testing.T) {
 		if footer != after {
 			t.Fatal("statistics scrolling moved fixed footer")
 		}
-		// Personalization left the home page; Settings still has it.
+		// Both the homepage report and the modal menu open personalization.
+		a.SetRoute(RouteHistory)
 		a.OpenMenu(MenuSettings)
 		tt.Frame()
 		if err := tt.Click("Personalization"); err != nil {
@@ -219,8 +220,8 @@ func TestHomeStatisticsRefreshFailureAndEmptyTransition(t *testing.T) {
 	}
 	a.RefreshHistory()
 	waitStatistics(t, a, tt)
-	if !a.statistics.hadActivity || a.statistics.value.Usage.Words != 2 || !tt.HasText("2") || tt.HasText("洞察") {
-		t.Fatal("new completed dictation did not update the same home")
+	if !a.statistics.hadActivity || a.statistics.value.Usage.Words != 2 || !tt.HasText("2") || !tt.HasText("洞察") {
+		t.Fatal("new completed dictation did not update insights")
 	}
 	lib.fail = true
 	a.RefreshHistory()
@@ -300,5 +301,31 @@ func TestHeatmapWeekdaysAlignAndPagingSurvivesRefresh(t *testing.T) {
 	tt.Advance(time.Second)
 	if a.statistics.heatmap.offset != heatmapPage {
 		t.Fatalf("later did not page back: %v", a.statistics.heatmap.offset)
+	}
+}
+
+func TestHomeNewUserUsesAccountStateInsteadOfHistory(t *testing.T) {
+	a := insightsFixture()
+	a.SetHomeNewUser(true)
+	launched := ""
+	a.SetOnLaunchHomeApp(func(name, url string) { launched = name + " " + url })
+	tt := ui.NewTester(a.View, 1080, 750)
+	tt.SetLocale("zh-CN")
+	tt.Advance(time.Second)
+	if !tt.HasText("Gmail") || !tt.HasText("热门使用案例") || tt.HasText("洞察") {
+		t.Fatal("new account layout does not match gy1")
+	}
+	if err := tt.Click("Slack"); err != nil {
+		t.Fatal(err)
+	}
+	if launched != "Slack https://app.slack.com/" {
+		t.Fatalf("launch=%q", launched)
+	}
+	save(t, os.Getenv("SAYREL_SHOTS"), "home-new-user", tt)
+	a.SetHomeNewUser(false)
+	a.statistics.value = nil
+	tt.Frame()
+	if !tt.HasText("洞察") || tt.HasText("Gmail") {
+		t.Fatal("missing statistics incorrectly reset account layout")
 	}
 }

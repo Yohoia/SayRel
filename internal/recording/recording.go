@@ -1,10 +1,7 @@
-// Package recording ports SayRel's RecordingMachine to Go.
-//
-// Phases, transitions and session bookkeeping follow the original
-// src/main/services/recordingMachine.ts. Side effects (transcribe, refine,
-// insert, history, context capture) are injected through Handler so the
-// machine stays provider-agnostic and testable. Where the original runs
-// Promise-based, the Go port uses channels and contexts.
+// Package recording adapts Typeless 2.10.0's BHIm7wKJ.mjs state machine.
+// The Go phases combine renderer substates; tap/hold timing, mode switches,
+// no-speech detection and the nine-minute limit follow the verified source.
+// Handler injects provider-specific processing, insertion and persistence.
 package recording
 
 import (
@@ -71,7 +68,8 @@ const (
 	IssueProcessing IssueKind = "processing"
 	IssueRefinement IssueKind = "refinement"
 	// IssueNoSpeech mirrors Typeless RECOVERABLE_NO_SPEECH_DETECTED.
-	IssueNoSpeech IssueKind = "no-speech"
+	IssueNoSpeech          IssueKind = "no-speech"
+	IssueTranslationTarget IssueKind = "translation-target"
 )
 
 // IssueService mirrors the provider-setup `service` discriminator.

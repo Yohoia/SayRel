@@ -11,6 +11,7 @@ import (
 )
 
 type Action struct {
+	Type   string `json:"type,omitempty"`
 	Target string `json:"target"`
 }
 

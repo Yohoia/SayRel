@@ -35,12 +35,12 @@ type persisted struct {
 // Store loads and saves the full settings document as JSON, matching the
 // electron-store semantics of the original settings module.
 type Store struct {
-	path              string
-	creds             CredentialStore
-	mu                sync.Mutex
-	cache             *Settings
-	deviceID          string
-	unavailable       map[string]bool
+	path        string
+	creds       CredentialStore
+	mu          sync.Mutex
+	cache       *Settings
+	deviceID    string
+	unavailable map[string]bool
 }
 
 // NewStore returns a Store backed by path. The parent directory is created
@@ -68,7 +68,7 @@ func (s *Store) Get() Settings {
 		return s.cache.Clone()
 	}
 
-	doc := persisted{}
+	doc := persisted{Settings: Defaults()}
 	loaded := false
 	if data, err := os.ReadFile(s.path); err == nil && len(data) > 0 {
 		if json.Unmarshal(data, &doc) == nil {

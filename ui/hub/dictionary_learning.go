@@ -46,8 +46,8 @@ func (a *App) RefreshDictionaryLearning() {
 	a.invalidate()
 }
 
-// dictionaryLearningPanel ports Dictionary.tsx's suggestions and inline
-// five-second undo. It uses the existing Typeless palette and row controls.
+// dictionaryLearningPanel is the authorized local confirmation extension,
+// using the current palette and row controls with a five-second undo.
 func (a *App) dictionaryLearningPanel(c *ui.Context, p palette) {
 	if a.dictionaryLearning == nil || !a.settings.DictionaryLearning {
 		return

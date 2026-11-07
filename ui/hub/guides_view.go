@@ -2,7 +2,6 @@ package hub
 
 import (
 	"embed"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -356,7 +355,7 @@ func (a *App) guideDone(c *ui.Context, p palette, setup bool) {
 
 func (a *App) practiceView(c *ui.Context, p palette) {
 	g := &a.guide
-	example := practiceExample(g.feature, a.guideExampleIndex(), strings.HasPrefix(c.Locale(), "zh"))
+	example := practiceExample(g.feature, a.guideExampleIndex(), c.Locale())
 	busy := g.phase == recording.PhaseStarting || g.phase == recording.PhaseRecording || g.phase == recording.PhaseFinishing
 	guideSplit(c, p, func() {
 		guideTitle(c, p, guideName(c, g.feature))
@@ -364,10 +363,13 @@ func (a *App) practiceView(c *ui.Context, p palette) {
 		instruction := guideT(c, "try_it__dictate_message_title")
 		if g.feature == "ask" {
 			instruction = guideT(c, "try_it__speak_to_rewrite_selected_text")
-			if a.guideExampleIndex() > 0 {
-				instruction = guideT(c, "try_it__ask_about_text_title")
+			if a.guideExampleIndex() == 0 {
+				instruction = guideT(c, "ask_anything__help_me_write__desc")
 			}
 			if a.guideExampleIndex() == 2 {
+				instruction = guideT(c, "try_it__ask_about_text_title")
+			}
+			if a.guideExampleIndex() == 3 {
 				instruction = guideT(c, "ask_anything__example_3__desc")
 			}
 		}
@@ -376,7 +378,7 @@ func (a *App) practiceView(c *ui.Context, p palette) {
 			guideParagraph(c, p, guideText(c, "Press your shortcut once, read the message below, then press it again to finish.", "按一次快捷键，朗读下面的内容，再按一次结束。"))
 			ui.Text(c, example.prompt).FontSize(18).FixedLineHeight(28).TextColor(p.textPrimary).Wrap()
 		})
-		if g.feature == "ask" && a.guideExampleIndex() < 2 {
+		if g.feature == "ask" && (a.guideExampleIndex() == 1 || a.guideExampleIndex() == 2) {
 			guideParagraph(c, p, guideT(c, "try_it__select_all_text_instruction"))
 		}
 		if g.err != "" {
@@ -408,6 +410,9 @@ func (a *App) practiceView(c *ui.Context, p palette) {
 	}, func() {
 		ui.Column(c).FillWidth().MinHeight(350).Padding(24).Gap(16).Radius(16).Background(p.backgroundTopLayer).Border(1, p.borderThin).Children(func() {
 			title := guideText(c, "Selected text", "选中的文本")
+			if g.feature == "ask" && a.guideExampleIndex() == 0 {
+				title = guideText(c, "Email", "邮件")
+			}
 			if g.feature == "dictate" {
 				title = guideText(c, "Message", "消息")
 				if a.guideExampleIndex() == 1 {
@@ -423,9 +428,9 @@ func (a *App) practiceView(c *ui.Context, p palette) {
 				ui.Text(c, guideText(c, "Text refinement did not complete. Your original transcript is shown below.", "润写未完成，下面显示原始转写。请检查润写模型或重新录音。 ")).FontSize(14).FixedLineHeight(22).TextColor(c.Theme().Warning).Wrap()
 				a.guideProviderButton(c, p)
 			}
-			if g.feature == "ask" && a.guideExampleIndex() == 1 {
+			if g.feature == "ask" && a.guideExampleIndex() == 2 {
 				guideParagraph(c, p, example.selected)
-			} else if g.feature == "ask" && a.guideExampleIndex() == 2 {
+			} else if g.feature == "ask" && a.guideExampleIndex() == 3 {
 				ui.Icon(c, referenceIcons["sparkle"]).Size(48, 48).TextColor(p.textTertiary)
 			} else {
 				input := ui.TextArea(c.Key("practice-text"), &g.text).FillWidth().MinHeight(180).FontSize(16).TextColor(p.textPrimary).Label(guideText(c, "Practice text", "练习文本")).Placeholder(guideText(c, "Press your shortcut and start speaking", "按下快捷键并开始说话"))

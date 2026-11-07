@@ -59,28 +59,30 @@ type SettingsView struct {
 	// ShortcutBindings holds every binding per feature ("dictate",
 	// "translate", "ask"), like Typeless featureShortcutBindings. The
 	// single fields above are the first binding of each.
-	ShortcutBindings      map[string][]string
-	MicDevice             string
-	MicDevices            []MicDevice
-	MicDefaultLabel       string
-	PushToTalk            bool
-	ShowLiveTranscript    bool
-	AutoPunctuation       bool
-	AddTrailingSpace      bool
-	MuteWhileDictating    bool
-	DictionaryLearning    bool
-	SaveAudio             bool
-	HistoryEnabled        bool
-	SendFocusedAppContext bool
-	LaunchAtLogin         bool
-	MicPermission         bool
-	Accessibility         bool
-	Language              string
-	TranslationTargets    []string
-	PreferredLanguages    []string
-	PlaySoundOnRecord     bool
-	ShowInDock            bool
-	HistoryRetentionDays  int
+	ShortcutBindings         map[string][]string
+	MicDevice                string
+	MicDevices               []MicDevice
+	MicDefaultLabel          string
+	PushToTalk               bool
+	ShowLiveTranscript       bool
+	AutoPunctuation          bool
+	AddTrailingSpace         bool
+	MuteWhileDictating       bool
+	DictionaryLearning       bool
+	SaveAudio                bool
+	HistoryEnabled           bool
+	SendFocusedAppContext    bool
+	LaunchAtLogin            bool
+	MicPermission            bool
+	Accessibility            bool
+	Language                 string
+	TranslationTargets       []string
+	PreferredLanguages       []string
+	PlaySoundOnRecord        bool
+	ShowInDock               bool
+	HistoryRetentionDays     int
+	InterfaceLanguageHistory []string
+	TranslationTargetHistory []string
 }
 
 // MicDevice is one CoreAudio input device, from the native device list.
@@ -120,6 +122,8 @@ type App struct {
 	micTickerDone           chan struct{}
 	micError                string
 	library                 Library
+	homeNewUser             bool
+	onLaunchHomeApp         func(name, url string)
 	statistics              statisticsState
 	records                 []history.Record
 	words                   []history.DictionaryEntry
@@ -130,7 +134,6 @@ type App struct {
 	historyActions          HistoryActions
 	historyWork             historyWorkState
 	playback                historyPlayback
-	historyDetail           *history.Record
 	answerDialog            bool
 	answer                  *AnswerView
 	dictionaryTab           int
@@ -157,8 +160,6 @@ type App struct {
 	addingTranslationTarget bool
 	// Typeless storageKey histories (TRANSLATION_MODE_TARGET_LANGUAGE_HISTORY,
 	// INTERFACE_LANGUAGE_HISTORY), newest first.
-	translationTargetHistory             []string
-	interfaceLanguageHistory             []string
 	pageScroll                           ui.ScrollState
 	modalScroll                          ui.ScrollState
 	tourOpen                             bool
@@ -225,6 +226,8 @@ func (a *App) SetOnChange(fn func(SettingsView) error) { a.onChange = fn }
 func cloneSettingsView(s SettingsView) SettingsView {
 	s.TranslationTargets = append([]string(nil), s.TranslationTargets...)
 	s.PreferredLanguages = append([]string(nil), s.PreferredLanguages...)
+	s.InterfaceLanguageHistory = append([]string(nil), s.InterfaceLanguageHistory...)
+	s.TranslationTargetHistory = append([]string(nil), s.TranslationTargetHistory...)
 	s.MicDevices = append([]MicDevice(nil), s.MicDevices...)
 	bindings := make(map[string][]string, len(s.ShortcutBindings))
 	for key, values := range s.ShortcutBindings {
@@ -358,3 +361,9 @@ func (a *App) OpenProviders(service string) {
 		a.providerTab = 1
 	}
 }
+
+// SetHomeNewUser accepts Typeless's account is_new_user flag. Do not infer
+// it from history: clearing local history must not change the account state.
+func (a *App) SetHomeNewUser(value bool) { a.homeNewUser = value }
+
+func (a *App) SetOnLaunchHomeApp(fn func(name, url string)) { a.onLaunchHomeApp = fn }

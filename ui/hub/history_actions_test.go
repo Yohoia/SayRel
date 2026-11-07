@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yohoia/mygo-sayrel/internal/audio"
 	"github.com/yohoia/mygo-sayrel/internal/history"
+	"github.com/yohoia/mygo-sayrel/internal/webaction"
 )
 
 func historyUIFixture(t *testing.T) (*App, history.Record, string) {
@@ -51,7 +52,7 @@ func TestHistoryMenuDispatchAndExportCancellation(t *testing.T) {
 	a, r, _ := historyUIFixture(t)
 	var retried atomic.Bool
 	a.SetHistoryActions(HistoryActions{Retry: func(id string, refine bool) error {
-		retried.Store(id == r.ID && refine)
+		retried.Store(id == r.ID && !refine)
 		return errors.New("fixture retry failed")
 	}, ExportAudio: func(id, title string) (bool, error) { return true, nil }})
 	tt := ui.NewTester(a.View, 1080, 750)
@@ -60,12 +61,12 @@ func TestHistoryMenuDispatchAndExportCancellation(t *testing.T) {
 	if err := tt.Click("更多操作"); err != nil {
 		t.Fatal(err)
 	}
-	for _, label := range []string{"重试转录", "使用当前设置重新润写", "下载音频", "删除转录"} {
+	for _, label := range []string{"重试转录", "下载音频", "删除转录"} {
 		if !slices.Contains(tt.Menu(), label) {
 			t.Fatalf("menu missing %q: %v", label, tt.Menu())
 		}
 	}
-	if err := tt.ChooseMenuItem("使用当前设置重新润写"); err != nil {
+	if err := tt.ChooseMenuItem("重试转录"); err != nil {
 		t.Fatal(err)
 	}
 	waitHistoryUI(t, a, tt)
@@ -77,17 +78,10 @@ func TestHistoryMenuDispatchAndExportCancellation(t *testing.T) {
 	if a.historyWork.message != "" || a.historyWork.err {
 		t.Fatal("canceled save reported success or failure")
 	}
-	if err := tt.Click("查看详情"); err != nil {
-		t.Fatal(err)
+	if tt.HasText("查看详情") || slices.Contains(tt.Menu(), "使用当前设置重新润写") {
+		t.Fatal("history exposed unsupported manual refinement controls")
 	}
-	if !tt.HasText("这是原始转写。") || !tt.HasText("这是润写后的结果。") {
-		t.Fatal("details lost text comparison")
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if a.historyDetail != nil {
-		t.Fatal("details did not close with Escape")
-	}
+
 	a.records[0].AudioLocalPath = ""
 	tt.Frame()
 	if err := tt.Click("更多操作"); err != nil {
@@ -162,22 +156,43 @@ func TestHistoryPlaybackAndDetailsRender(t *testing.T) {
 			mode = "dark"
 		}
 		save(t, os.Getenv("SAYREL_SHOTS"), "history-audio-"+mode, tt)
-		if track, ok := tt.Find("播放进度"); ok {
-			tt.ClickAt(track.X+track.W*.75, track.Y+track.H/2)
-			tt.Frame()
-			if pos := a.playback.player.Position(); pos < 500*time.Millisecond {
-				t.Fatalf("slider did not seek: %v", pos)
-			}
-		} else {
-			t.Fatal("playback slider missing")
+		if tt.HasText("播放进度") || tt.HasText("播放录音") {
+			t.Fatal("Typeless history must not expose the old inline audio player")
 		}
 		tt.SetSize(750, 520)
 		tt.Frame()
 		save(t, os.Getenv("SAYREL_SHOTS"), "history-audio-small-"+mode, tt)
-		a.historyDetail = &r
-		tt.SetSize(1080, 750)
-		tt.Frame()
-		save(t, os.Getenv("SAYREL_SHOTS"), "history-details-"+mode, tt)
 		a.StopHistoryPlayback()
+	}
+}
+
+func TestSavedExternalAnswerOpensOnlyOnExplicitView(t *testing.T) {
+	a := NewApp()
+	called := 0
+	a.SetHistoryActions(HistoryActions{OpenURL: func(target string) error {
+		called++
+		if target != "https://example.com/page" {
+			t.Fatalf("target=%q", target)
+		}
+		return nil
+	}})
+	r := history.Record{Mode: "ask_anything", RefinedText: "打开网页"}
+	meta := history.Meta{Transcript: "打开 https://example.com/page", AIResult: &history.AIResult{Delivery: "external", ExternalAction: &webaction.Action{Type: "open_url", Target: "https://example.com/page"}}}
+	// Neither constructing nor rendering history performs an external action.
+	if called != 0 {
+		t.Fatal("opened without user action")
+	}
+	a.openHistoryAnswer(r, meta)
+	if called != 1 || a.answerDialog {
+		t.Fatal("external result opened a card or failed to open the URL")
+	}
+	meta.AIResult.ExternalAction.Target = "file:///private/tmp/test"
+	a.openHistoryAnswer(r, meta)
+	if called != 1 || !a.historyWork.err {
+		t.Fatal("unsafe saved target was opened")
+	}
+	a.openHistoryAnswer(r, history.Meta{Transcript: "问题"})
+	if !a.answerDialog {
+		t.Fatal("regular result did not reopen its card")
 	}
 }

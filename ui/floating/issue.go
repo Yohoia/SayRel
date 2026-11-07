@@ -12,7 +12,8 @@ const (
 	IssueRefinement    IssueKind = "refinement"
 	IssueProcessing    IssueKind = "processing"
 	// IssueNoSpeech is Typeless RECOVERABLE_NO_SPEECH_DETECTED.
-	IssueNoSpeech IssueKind = "no-speech"
+	IssueNoSpeech          IssueKind = "no-speech"
+	IssueTranslationTarget IssueKind = "translation-target"
 )
 
 // IssueService mirrors the provider-setup `service` discriminator.
@@ -82,6 +83,13 @@ const (
 //     refinement.
 func AlertContent(issue Issue) IssueContent {
 	switch issue.Kind {
+	case IssueTranslationTarget:
+		// DOsqn1Op.js wo(): info, 3 seconds, open translation settings.
+		return IssueContent{
+			Type: AlertInfo, Title: "No target language selected",
+			Description: "Select a target language in Settings to enable translation.",
+			Action:      "Open System Settings", Duration: 3 * time.Second,
+		}
 	case IssueNoSpeech:
 		return IssueContent{
 			Type:        AlertError,

@@ -302,7 +302,7 @@ func TestPracticeFallbackAndUnavailableScope(t *testing.T) {
 func TestPracticeBlurKeepsOwnershipAndPartialRewrite(t *testing.T) {
 	a, tt, f := newGuideFixture(t)
 	a.beginTour("ask")
-	a.setTourStep(2)
+	a.setTourStep(3)
 	tt.Frame()
 	a.BlurGuide()
 	if f.target == nil || !a.guide.ready {

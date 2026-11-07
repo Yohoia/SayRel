@@ -52,8 +52,9 @@ type floatingActions struct {
 	providers  func(floating.IssueService)
 	microphone func()
 	// microphoneHelp is ho()'s Get help action.
-	microphoneHelp func()
-	settings       func()
+	microphoneHelp      func()
+	settings            func()
+	translationSettings func()
 }
 
 // hoverTrack is the floating bar's pointer-hover bookkeeping, polled by
@@ -291,6 +292,10 @@ func (f *floatingUI) onAlertAction() {
 		switch {
 		case issue.Kind == floating.IssueProviderSetup && f.actions.providers != nil:
 			f.actions.providers(issue.Service)
+			f.hide()
+			return
+		case issue.Kind == floating.IssueTranslationTarget && f.actions.translationSettings != nil:
+			f.actions.translationSettings()
 			f.hide()
 			return
 		case issue.Kind == floating.IssueNoSpeech && f.actions.settings != nil:

@@ -2,14 +2,31 @@ package hub
 
 import (
 	"errors"
+	"github.com/egoist/mygo/ui"
+	"github.com/yohoia/mygo-sayrel/internal/settings"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
-	"github.com/yohoia/mygo-sayrel/internal/settings"
 )
+
+func TestSettingsDoNotExposeUnapprovedWritingControls(t *testing.T) {
+	a := NewApp()
+	a.SetSettings(SettingsView{Language: "zh-CN"})
+	a.OpenMenu(MenuSettings)
+	tt := ui.NewTester(a.View, 1080, 750)
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	for i := 0; i < 6; i++ {
+		for _, label := range []string{"写作风格", "润写程度", "自定义润写指令"} {
+			if _, ok := tt.Find(label); ok {
+				t.Fatalf("non-Typeless setting remains: %s", label)
+			}
+		}
+		tt.Scroll(800, 500, 0, 180)
+		tt.Frame()
+	}
+}
 
 func TestLiveTranscriptSettingPersistsAndRollsBackOnFailure(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")

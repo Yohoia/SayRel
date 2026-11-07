@@ -1,9 +1,5 @@
-// Package settings ports SayRel's persisted settings model to Go.
-//
-// The field set, defaults and merge behavior mirror
-// src/shared/settings.ts (and its src/shared/settingsControls.ts helpers).
-// Unlike the Electron original, this package only owns the data model and
-// normalization; persistence and provider credentials live in the store layer.
+// Package settings implements Typeless 2.10.0's local preferences and the
+// explicitly retained provider infrastructure. Persistence is owned by Store.
 package settings
 
 import (
@@ -52,13 +48,29 @@ type ProviderSettings struct {
 	RefinementModel string `json:"refinementModel"`
 }
 
+type WindowRect struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+// WindowGeometry follows Typeless pa/windowSizeMap, including the display
+// bounds used to reject positions saved on a disconnected display.
+type WindowGeometry struct {
+	WindowRect
+	IsMaximized   bool        `json:"isMaximized"`
+	DisplayBounds *WindowRect `json:"displayBounds,omitempty"`
+}
+
 // Settings mirrors the shared Settings interface. Optional strings use ""
 // for null, matching the internal convention already used by flow.Config.
 type Settings struct {
-	LaunchAtLogin bool   `json:"launchAtLogin"`
-	ShowInDock    bool   `json:"showInDock"`
-	Language      string `json:"language"`
-	AutoUpdate    bool   `json:"autoUpdate"`
+	LaunchAtLogin bool                      `json:"launchAtLogin"`
+	ShowInDock    bool                      `json:"showInDock"`
+	Language      string                    `json:"language"`
+	AutoUpdate    bool                      `json:"autoUpdate"`
+	WindowSizeMap map[string]WindowGeometry `json:"windowSizeMap,omitempty"`
 
 	AppearancePreference ColorMode `json:"appearancePreference"`
 
@@ -72,6 +84,8 @@ type Settings struct {
 	AdditionalShortcuts        map[string][]ShortcutBinding `json:"additionalShortcuts"`
 	TranslationTargetLanguages []string                     `json:"translationTargetLanguages"`
 	TranslationTargetLanguage  string                       `json:"translationTargetLanguage"`
+	InterfaceLanguageHistory   []string                     `json:"interfaceLanguageHistory,omitempty"`
+	TranslationTargetHistory   []string                     `json:"translationTargetHistory,omitempty"`
 	MuteWhileDictating         bool                         `json:"muteWhileDictating"`
 	ShowLiveTranscript         bool                         `json:"showLiveTranscript"`
 	MicDevice                  string                       `json:"micDevice"`
@@ -84,11 +98,8 @@ type Settings struct {
 	AutoDetectLanguage    bool     `json:"autoDetectLanguage"`
 	PreferredLanguages    []string `json:"preferredLanguages"`
 
-	WritingStyle           string `json:"writingStyle"`
-	PolishLevel            string `json:"polishLevel"`
-	DictionaryLearning     bool   `json:"dictionaryLearning"`
-	DesktopCommandsEnabled bool   `json:"desktopCommandsEnabled"`
-	CustomInstructions     string `json:"customInstructions"`
+	DictionaryLearning     bool `json:"dictionaryLearning"` // Authorized local edit-learning extension.
+	DesktopCommandsEnabled bool `json:"desktopCommandsEnabled"`
 
 	HistoryEnabled        bool `json:"historyEnabled"`
 	SaveAudio             bool `json:"saveAudio"`
@@ -108,12 +119,13 @@ type Settings struct {
 	DefaultModeSelected bool `json:"defaultModeSelected"`
 }
 
-// Defaults mirrors DEFAULT_SETTINGS from src/shared/settings.ts.
+// Defaults follows Typeless main.index.deobf.js:4229, with local provider
+// adapter fields where the original uses its hosted voice_flow service.
 func Defaults() Settings {
 	return Settings{
-		LaunchAtLogin: false,
+		LaunchAtLogin: true,
 		ShowInDock:    true,
-		Language:      "en",
+		Language:      "", // Resolve once from the system at startup (Typeless fo).
 		AutoUpdate:    true,
 
 		AppearancePreference: ColorModeSystem,
@@ -126,27 +138,23 @@ func Defaults() Settings {
 		AskAnythingShortcut:        ShortcutBinding{Accelerator: "Fn+Space", Style: ShortcutStyleToggle, Enabled: true},
 		TranslationShortcut:        ShortcutBinding{Accelerator: "Fn+LeftShift", Style: ShortcutStyleToggle, Enabled: true},
 		AdditionalShortcuts:        map[string][]ShortcutBinding{},
-		TranslationTargetLanguages: []string{"en"},
-		TranslationTargetLanguage:  "en",
+		TranslationTargetLanguages: []string{},
+		TranslationTargetLanguage:  "",
 		MuteWhileDictating:         true,
-		ShowLiveTranscript:         true,
+		ShowLiveTranscript:         true, // Explicitly requested extension.
 		AutoPunctuation:            true,
 		AddTrailingSpace:           true,
 		PlaySoundOnRecord:          true,
-		SoundVolume:                0.6,
+		SoundVolume:                0.4,
 
-		AutoDetectLanguage: true,
+		AutoDetectLanguage: false,
 		PreferredLanguages: []string{},
 
-		WritingStyle:           "neutral",
-		PolishLevel:            "light",
-		DictionaryLearning:     false,
 		DesktopCommandsEnabled: false,
-		CustomInstructions:     "",
 
 		HistoryEnabled:       true,
 		SaveAudio:            true,
-		AudioRetentionDays:   30,
+		AudioRetentionDays:   0,
 		HistoryRetentionDays: 0,
 		// Typeless collects visible screen text by default and has no switch.
 		SendScreenContext:     true,
@@ -205,9 +213,6 @@ func MergeSettings(persisted *Settings) Settings {
 	out.TranslationTargetLanguages, out.TranslationTargetLanguage =
 		NormalizeTranslationTargets(targets, out.TranslationTargetLanguage)
 
-	out.PolishLevel = enumOr(out.PolishLevel, "light", "raw", "light", "strong")
-	out.WritingStyle = enumOr(out.WritingStyle, "neutral", "neutral", "formal", "casual", "concise")
-
 	if out.PreferredLanguages == nil {
 		out.PreferredLanguages = []string{}
 	}
@@ -226,9 +231,21 @@ func MergeSettings(persisted *Settings) Settings {
 // used by flow.Config.Clone.
 func (s Settings) Clone() Settings {
 	out := s
+	if s.WindowSizeMap != nil {
+		out.WindowSizeMap = make(map[string]WindowGeometry, len(s.WindowSizeMap))
+		for key, value := range s.WindowSizeMap {
+			if value.DisplayBounds != nil {
+				bounds := *value.DisplayBounds
+				value.DisplayBounds = &bounds
+			}
+			out.WindowSizeMap[key] = value
+		}
+	}
 	out.WebSearch = s.WebSearch.Clone()
 	out.PreferredLanguages = append([]string(nil), s.PreferredLanguages...)
 	out.TranslationTargetLanguages = append([]string(nil), s.TranslationTargetLanguages...)
+	out.InterfaceLanguageHistory = append([]string(nil), s.InterfaceLanguageHistory...)
+	out.TranslationTargetHistory = append([]string(nil), s.TranslationTargetHistory...)
 	out.ProviderCredentialsUnavailable = append([]string(nil), s.ProviderCredentialsUnavailable...)
 	out.AdditionalShortcuts = cloneAdditionalShortcuts(s.AdditionalShortcuts)
 	out.ServiceProviders = cloneServiceProviders(s.ServiceProviders)
@@ -294,8 +311,8 @@ func NormalizeShortcut(accelerator string) string {
 }
 
 // NormalizeTranslationTargets mirrors normalizeTranslationTargets: keep at
-// most three unique non-empty targets, fall back to current (or "en"), and
-// keep current only when it is still in the resulting list.
+// most three unique non-empty targets. An empty list stays empty, matching
+// Typeless translationModeTargetLanguageCodes; no implicit English target.
 func NormalizeTranslationTargets(targets []string, current string) ([]string, string) {
 	seen := make(map[string]bool, 4)
 	unique := make([]string, 0, 3)
@@ -310,10 +327,7 @@ func NormalizeTranslationTargets(targets []string, current string) ([]string, st
 		}
 	}
 	if len(unique) == 0 {
-		if current == "" {
-			current = "en"
-		}
-		unique = append(unique, current)
+		return unique, ""
 	}
 	language := current
 	if !contains(unique, current) {
@@ -338,6 +352,9 @@ func migrateCloudName(name string) string {
 
 func normalizeBinding(b ShortcutBinding) ShortcutBinding {
 	b.Accelerator = NormalizeShortcut(b.Accelerator)
+	// Typeless stores key combinations, not a per-binding hold/toggle mode.
+	// Its unified gesture uses a tap to start/stop and a 600ms hold hint.
+	b.Style = ShortcutStyleToggle
 	return b
 }
 
@@ -352,15 +369,6 @@ func normalizeAdditionalShortcuts(m map[string][]ShortcutBinding) map[string][]S
 		m[key] = bindings
 	}
 	return m
-}
-
-func enumOr(value, fallback string, allowed ...string) string {
-	for _, candidate := range allowed {
-		if value == candidate {
-			return value
-		}
-	}
-	return fallback
 }
 
 func contains(list []string, item string) bool {

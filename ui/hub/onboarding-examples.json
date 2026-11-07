@@ -1,0 +1,22 @@
+{
+  "DICTATION_EXAMPLE_1_MESSAGE": "Um, hey, can we, like, move the standup to 9? Uh, actually no, 9 doesn't really work for me, so, yeah, let's just do 9:30.",
+  "DICTATION_EXAMPLE_2_MESSAGE": "Hi Sarah, just wanted to let you know that my new phone number is 4081234567. Thanks, Jack. Oh, and Sara is spelled S-A-R-A, without an H.",
+  "DICTATION_EXAMPLE_3_MESSAGE": "My reading list includes The Great Gatsby, um, I can't remember the name, the first Harry Potter book, and Sapiens.",
+  "DICTATION_EXAMPLE_4_MESSAGE": "Okay, a few things before Friday. First check in online, then pack the big suitcase, and book the airport parking. Actually, book the parking first, the cheap spots always go fast. Oh, and the suitcase, it's only two nights, so the carry-on's plenty.",
+  "DICTATION_EXAMPLE_SLACK_SENDER_NAME": "Anna",
+  "DICTATION_EXAMPLE_SLACK_MESSAGE": "Does the current time still work for you?",
+  "TRANSLATION_MODE_EXAMPLE_1_MESSAGE": "Here's the product info, the price is 9 dollars, the size is 30, and we offer free returns.",
+  "ASK_ANYTHING_HELP_ME_WRITE_COMMAND": "Write an email asking if Emma's free this Friday afternoon. Sign off with \"Will.\"",
+  "ASK_ANYTHING_EXAMPLE_1_COMMAND": "Rewrite it into a viral Twitter post with a confident tone, emojis, and hashtags.",
+  "ASK_ANYTHING_EXAMPLE_1_SELECTED_TEXT": "SayRel is a voice dictation app that turns messy thoughts into clear writing in any app. 4x faster than typing.",
+  "ASK_ANYTHING_EXAMPLE_3_COMMAND": "What's the latest AI news today?",
+  "ASK_ANYTHING_EXAMPLE_3_QUICK_ANSWER_1": "What's the weather in New York tomorrow?",
+  "ASK_ANYTHING_EXAMPLE_3_QUICK_ANSWER_2": "What's 100 USD in euros?",
+  "ASK_ANYTHING_EXAMPLE_3_QUICK_ANSWER_3": "What's the iPhone price right now?",
+  "ASK_ANYTHING_EXAMPLE_3_QUICK_ACTION_4": "Open YouTube and search for yoga workouts.",
+  "ASK_ANYTHING_EXAMPLE_3_QUICK_ACTION_5": "Search Amazon for a standing desk.",
+  "ASK_ANYTHING_EXAMPLE_3_QUICK_ACTION_6": "Find nearby sushi on Google Maps.",
+  "FUJI_EN": "Mount Fuji, the tallest mountain in Japan, is a sacred presence for the Japanese people. Since ancient times, it has been revered as an object of worship and has profoundly shaped the Japanese view of nature. Long regarded with awe for its repeated volcanic activity, Mount Fuji came to be worshipped from afar, with people gazing up at its summit from the foothills in a practice known as yōhai, or distant veneration.",
+  "FUJI_JA": "日本一高くそびえる富士山は日本人にとって神聖な存在です。古くから「信仰の対象」として、日本人の自然観に大きな影響を与えてきました。古来、火山活動を繰り返す富士山は、山麓から山頂を仰ぎ見て崇拝する「遥拝」の対象となってきました。",
+  "ASK_ANYTHING_EXAMPLE_2_COMMAND": "Translate to English"
+}

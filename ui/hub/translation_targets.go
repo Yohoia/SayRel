@@ -252,7 +252,7 @@ func (a *App) translationTargetPicker(c *ui.Context, p palette) {
 				margin = 2
 			}
 			code, changed, _ := languageDropdown(c, p, "translation-target-search", "翻译目标", "", languageChoices, languageDropdownOptions{
-				width: 400, autoOpen: true, selected: codes, history: a.translationTargetHistory,
+				width: 400, autoOpen: true, selected: codes, history: a.settings.TranslationTargetHistory,
 				maxHeight: 250, openIcon: "target-close", topMargin: margin,
 				onOpen: func(open bool) {
 					if !open {
@@ -353,10 +353,9 @@ func (a *App) chooseTranslationTarget(code string) {
 			return
 		}
 		a.settings.TranslationTargets = append(slices.Clone(codes), code)
+		a.settings.TranslationTargetHistory = append([]string{code}, slices.DeleteFunc(slices.Clone(a.settings.TranslationTargetHistory), func(v string) bool { return v == code })...)
 		_ = a.commitSettings()
 	}
-	// storageKey history Ro: the chosen language moves to the front.
-	a.translationTargetHistory = append([]string{code}, slices.DeleteFunc(slices.Clone(a.translationTargetHistory), func(v string) bool { return v == code })...)
 	a.addingTranslationTarget = false
 }
 

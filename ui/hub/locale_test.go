@@ -36,6 +36,8 @@ func TestInterfaceLanguageClickUsesDeclaredAppLanguages(t *testing.T) {
 		if a.languageDialog != "" {
 			t.Fatal("interface language must use an inline dropdown")
 		}
+		tt.Type(step.code)
+		tt.Frame()
 		if err := tt.Click(step.choice); err != nil {
 			t.Fatal(err)
 		}

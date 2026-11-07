@@ -88,6 +88,7 @@ type Manager struct {
 	undoable        map[string]undoEntry
 	processed       map[string]struct{}
 	processedOrder  []string
+	dismissed       map[string]map[string]struct{}
 
 	stopMu sync.Mutex
 	stopFn func()
@@ -110,6 +111,7 @@ func NewManager(opts Options) *Manager {
 		suggestions:    map[string]Suggestion{},
 		undoable:       map[string]undoEntry{},
 		processed:      map[string]struct{}{},
+		dismissed:      map[string]map[string]struct{}{},
 	}
 	if m.now == nil {
 		m.now = time.Now
@@ -135,7 +137,11 @@ func (m *Manager) CaptureSnapshot() *insertion.InputSnapshot {
 	if !m.enabled() || m.readInput == nil {
 		return nil
 	}
-	return m.readInput(100)
+	snapshot := m.readInput(100)
+	if snapshot == nil || snapshot.HasMarkedText || snapshot.SecureInput {
+		return nil
+	}
+	return snapshot
 }
 
 // TrackInput mirrors the trackInsertedDictation argument.
@@ -149,13 +155,15 @@ type TrackInput struct {
 type trackState struct {
 	initialInsertionSeen bool
 	previousEdit         string
+	publishedEdit        string
 	stableSince          time.Time
-	lastSnapshot         *insertion.InputSnapshot
+	lastActivityAt       time.Time
+	lastObserved         *insertion.InputSnapshot
 }
 
-// TrackInsertedDictation starts observing the focused field for up to 15
-// seconds to learn short, stable edits the user makes to the inserted text.
-// It mirrors trackInsertedDictation in dictionaryLearning.ts.
+// TrackInsertedDictation observes the field until 15 seconds of inactivity.
+// Editing renews the window, as Typeless's onPressKeyboardKeys resets its
+// maxTrackTime timer. Candidates and composition safeguards are local policy.
 func (m *Manager) TrackInsertedDictation(input TrackInput) {
 	m.stopTracking()
 	if !m.enabled() || m.isProcessed(input.RequestID) || textutil.UTF16Len(input.Inserted) > 1000 {
@@ -165,66 +173,100 @@ func (m *Manager) TrackInsertedDictation(input TrackInput) {
 		return
 	}
 
-	startedAt := m.now()
 	insertedTrim := strings.TrimSpace(input.Inserted)
 	ctx, cancel := context.WithCancel(context.Background())
 	m.setStop(cancel)
 
-	st := &trackState{}
-	keyCh := make(chan struct{}, 1)
+	st := &trackState{lastActivityAt: m.now()}
+	keyCh := make(chan KeyEvent, 1)
 	unsub := m.keySource(func(e KeyEvent) {
-		if e.Pressed && (e.Key == "Enter" || e.Key == "Return") {
+		if e.Pressed {
 			select {
-			case keyCh <- struct{}{}:
+			case keyCh <- e:
 			default:
 			}
 		}
 	})
 
-	complete := func(edited string) bool {
+	publish := func(edited string) {
 		if ctx.Err() != nil || !m.enabled() {
-			return true
+			return
 		}
 		m.markProcessed(input.RequestID)
 		m.complete(ctx, input, edited)
-		cancel()
-		return true
+		st.publishedEdit = edited
 	}
 
-	check := func(send bool) bool {
-		if ctx.Err() != nil || !m.enabled() || m.now().Sub(startedAt) > 15*time.Second {
+	withdraw := func() {
+		st.previousEdit, st.publishedEdit = "", ""
+		m.withdrawSuggestions(ctx, input.RequestID)
+	}
+
+	check := func(send, typing bool) bool {
+		if ctx.Err() != nil || !m.enabled() {
 			cancel()
 			return true
 		}
 		snapshot := m.readInput(100)
-		if ctx.Err() != nil || snapshot == nil || snapshot.TargetID != input.Before.TargetID {
+		if ctx.Err() != nil {
 			cancel()
 			return true
 		}
-		region := DictatedRegion(input.Before, *snapshot)
-		if region == nil {
-			if send && st.initialInsertionSeen && st.lastSnapshot != nil {
-				if lastRegion := DictatedRegion(input.Before, *st.lastSnapshot); lastRegion != nil && *lastRegion != insertedTrim {
-					return complete(*lastRegion)
-				}
+		if snapshot == nil {
+			// A transient AX read failure (including composition in an editor
+			// that hides marked text) must not finish or learn an old snapshot.
+			st.previousEdit = ""
+			if m.now().Sub(st.lastActivityAt) > 15*time.Second {
+				cancel()
+				return true
 			}
 			return false
 		}
-		st.lastSnapshot = snapshot
+		if snapshot.TargetID != input.Before.TargetID || snapshot.SecureInput {
+			cancel()
+			return true
+		}
+		previous := st.lastObserved
+		if typing || previous == nil || snapshot.Value != previous.Value ||
+			snapshot.HasMarkedText != previous.HasMarkedText ||
+			snapshot.CaretLocation != previous.CaretLocation || snapshot.SelectionLength != previous.SelectionLength {
+			st.lastActivityAt = m.now()
+			copy := *snapshot
+			st.lastObserved = &copy
+		}
+		if m.now().Sub(st.lastActivityAt) > 15*time.Second {
+			cancel()
+			return true
+		}
+		if snapshot.HasMarkedText {
+			withdraw()
+			return false
+		}
+		if typing {
+			withdraw()
+		}
+		region := DictatedRegion(input.Before, *snapshot)
+		if region == nil {
+			withdraw()
+			return false
+		}
 		if !st.initialInsertionSeen {
 			st.initialInsertionSeen = *region == insertedTrim
 			return false
 		}
 		if *region == insertedTrim {
-			st.previousEdit = ""
+			withdraw()
 			return false
 		}
 		if st.previousEdit != *region {
+			withdraw()
 			st.previousEdit = *region
 			st.stableSince = m.now()
 		}
-		if send || m.now().Sub(st.stableSince) >= 1500*time.Millisecond {
-			return complete(*region)
+		if (send || m.now().Sub(st.stableSince) >= 1500*time.Millisecond) && st.publishedEdit != *region {
+			// Suggestions remain revisable during the observation window.
+			// A typing pause is not evidence that the user finished a word.
+			publish(*region)
 		}
 		return false
 	}
@@ -240,21 +282,41 @@ func (m *Manager) TrackInsertedDictation(input TrackInput) {
 			case <-ctx.Done():
 				return
 			case <-initial.C:
-				if check(false) {
+				if check(false, false) {
 					return
 				}
 			case <-ticker.C:
-				if check(false) {
+				if check(false, false) {
 					return
 				}
-			case <-keyCh:
-				if check(true) {
+			case key := <-keyCh:
+				if check(key.Key == "Enter" || key.Key == "Return", true) {
 					return
 				}
 			}
 		}
 	}
 	go run()
+}
+
+// withdrawSuggestions only removes unconfirmed suggestions from this
+// dictation. Confirmed dictionary entries and other sessions are preserved.
+func (m *Manager) withdrawSuggestions(ctx context.Context, requestID string) {
+	m.mu.Lock()
+	changed := false
+	if ctx.Err() == nil {
+		for id, suggestion := range m.suggestions {
+			if suggestion.RequestID == requestID {
+				delete(m.suggestions, id)
+				m.removeOrderLocked(id)
+				changed = true
+			}
+		}
+	}
+	m.mu.Unlock()
+	if changed {
+		m.notify()
+	}
 }
 
 func (m *Manager) complete(ctx context.Context, input TrackInput, edited string) {
@@ -274,6 +336,9 @@ func (m *Manager) complete(ctx context.Context, input TrackInput, edited string)
 	}
 	for _, s := range m.suggestions {
 		existing[strings.ToLower(s.Word)] = struct{}{}
+	}
+	for word := range m.dismissed[input.RequestID] {
+		existing[word] = struct{}{}
 	}
 	for _, word := range CorrectedWords(input.Inserted, edited) {
 		lower := strings.ToLower(word)
@@ -388,6 +453,12 @@ func (m *Manager) AcceptSuggestion(id string) (AcceptResult, error) {
 // DismissSuggestion removes a suggestion without adding it.
 func (m *Manager) DismissSuggestion(id string) {
 	m.mu.Lock()
+	if suggestion, ok := m.suggestions[id]; ok {
+		if m.dismissed[suggestion.RequestID] == nil {
+			m.dismissed[suggestion.RequestID] = map[string]struct{}{}
+		}
+		m.dismissed[suggestion.RequestID][strings.ToLower(suggestion.Word)] = struct{}{}
+	}
 	delete(m.suggestions, id)
 	m.removeOrderLocked(id)
 	m.mu.Unlock()
@@ -432,6 +503,7 @@ func (m *Manager) Clear() {
 	m.suggestions = map[string]Suggestion{}
 	m.suggestionOrder = nil
 	m.undoable = map[string]undoEntry{}
+	m.dismissed = map[string]map[string]struct{}{}
 	m.mu.Unlock()
 }
 
@@ -486,6 +558,7 @@ func (m *Manager) markProcessed(id string) {
 	m.processed[id] = struct{}{}
 	m.processedOrder = append(m.processedOrder, id)
 	for len(m.processedOrder) > 100 {
+		delete(m.dismissed, m.processedOrder[0])
 		delete(m.processed, m.processedOrder[0])
 		m.processedOrder = m.processedOrder[1:]
 	}

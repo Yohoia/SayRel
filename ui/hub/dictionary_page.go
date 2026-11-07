@@ -2,8 +2,8 @@ package hub
 
 import (
 	"context"
-	"fmt"
 	"github.com/yohoia/mygo-sayrel/internal/textutil"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -28,7 +28,11 @@ func (a *App) dictionaryPage(c *ui.Context, p palette) {
 					if compactIcon(c, p, "clear-selected", "清除选择", "close").Clicked() {
 						a.selectedWords = nil
 					}
-					hubText(c, fmt.Sprintf("已选择 %d 个词", len(a.selectedWords))).FontSize(14).TextColor(p.textPrimary)
+					key := "hub__dictionary__selection__count_other"
+					if len(a.selectedWords) == 1 {
+						key = "hub__dictionary__selection__count_one"
+					}
+					ui.Text(c, sourceText(c, key, map[string]string{"COUNT": strconv.Itoa(len(a.selectedWords))})).FontSize(14).TextColor(p.textPrimary)
 					if pillButton(c, p, "delete-selected", "删除", false).Clicked() {
 						ids := make([]string, 0, len(a.selectedWords))
 						for id := range a.selectedWords {

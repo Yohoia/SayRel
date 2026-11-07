@@ -46,7 +46,6 @@ func (a *App) View(c *ui.Context) {
 	a.translationTargetDialog(c, p)
 	a.guideShortcutDialog(c, p)
 	a.answerDialogView(c, p)
-	a.historyDetails(c, p)
 	a.confirmationDialog(c, p)
 	a.toastViewport(c)
 }

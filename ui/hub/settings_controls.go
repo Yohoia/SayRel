@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yohoia/mygo-sayrel/ui/locale"
 )
 
 // typelessSwitch is Px1 (DgIickWL.mjs:159460-159504): 30×18, a 14px
@@ -62,15 +63,33 @@ func translationTargetsLabel(codes []string) string {
 }
 
 func (a *App) interfaceLanguage(c *ui.Context, p palette) {
-	choices := []languageChoice{{Code: "en", Native: "English", English: "English", Chinese: "英语"}}
-	for _, choice := range languageChoices {
-		if choice.Code == "zh-CN" {
-			choices = append(choices, choice)
-		}
-	}
-	if code, changed, _ := languageDropdown(c, p, "interface-language", "界面语言", a.settings.Language, choices, languageDropdownOptions{width: 200, history: a.interfaceLanguageHistory}); changed {
-		a.interfaceLanguageHistory = append([]string{code}, slices.DeleteFunc(slices.Clone(a.interfaceLanguageHistory), func(v string) bool { return v == code })...)
+	choices := interfaceLanguages()
+	if code, changed, _ := languageDropdown(c, p, "interface-language", "界面语言", a.settings.Language, choices, languageDropdownOptions{width: 200, history: a.settings.InterfaceLanguageHistory}); changed {
+		a.settings.InterfaceLanguageHistory = append([]string{code}, slices.DeleteFunc(slices.Clone(a.settings.InterfaceLanguageHistory), func(v string) bool { return v == code })...)
 		a.settings.Language = code
 		_ = a.commitSettings()
 	}
+}
+
+func interfaceLanguages() []languageChoice {
+	choices := make([]languageChoice, 0, 58)
+	for _, code := range locale.Supported() {
+		choice := languageChoice{Code: code, Native: code, English: code, Chinese: code}
+		for _, candidate := range rawLanguageChoices {
+			if candidate.Code == code {
+				choice = candidate
+				break
+			}
+		}
+		switch code {
+		case "en":
+			choice = languageChoice{Code: code, Native: "English", English: "English", Chinese: "英语"}
+		case "es":
+			choice = languageChoice{Code: code, Native: "Español", English: "Spanish", Chinese: "西班牙语"}
+		case "fr":
+			choice = languageChoice{Code: code, Native: "Français", English: "French", Chinese: "法语"}
+		}
+		choices = append(choices, choice)
+	}
+	return choices
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/yohoia/mygo-sayrel/native"
 	"github.com/yohoia/mygo-sayrel/ui/floating"
 	"github.com/yohoia/mygo-sayrel/ui/hub"
+	"github.com/yohoia/mygo-sayrel/ui/locale"
 )
 
 // initializeApplication wires the windows, settings and recording services.
@@ -49,6 +50,7 @@ func initializeApplication(icons Icons) {
 	var historyStore *history.Store
 	var settingsStore *settings.Store
 	var audioSink flow.AudioSink
+	var recordingsDir string
 	if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 		vault, err := credentials.Open(filepath.Join(dir, "credentials"), legacyKeychainCredentials{service: settings.KeychainService})
 		var credentialStore settings.CredentialStore
@@ -61,7 +63,8 @@ func initializeApplication(icons Icons) {
 			mygo.App.OnQuit(func() { vault.Close() })
 		}
 		settingsStore = settings.NewStoreWithCredentials(filepath.Join(dir, "settings.json"), credentialStore)
-		audioSink = audioFileSink{dir: filepath.Join(dir, "recordings")}
+		recordingsDir = filepath.Join(dir, "recordings")
+		audioSink = audioFileSink{dir: recordingsDir}
 		store, err := history.Open(context.Background(), filepath.Join(dir, "sayrel.db"))
 		if err != nil {
 			log.Println("history:", err)
@@ -76,7 +79,22 @@ func initializeApplication(icons Icons) {
 	}
 
 	cfg := settingsStore.Get()
+	if cfg.Language == "" {
+		system := "en"
+		if preferred := mygo.App.PreferredLanguages(); len(preferred) > 0 {
+			system = preferred[0]
+		}
+		cfg.Language = locale.Canonical(system)
+		if err := settingsStore.Save(cfg); err != nil {
+			log.Println("save initial language:", err)
+		}
+	}
 	mygo.App.SetLocale(cfg.Language)
+	// Apply the persisted value on launch too; a fresh install defaults to
+	// enabled, as Typeless A_ does after app.whenReady.
+	if err := mygo.App.SetOpenAtLogin(cfg.LaunchAtLogin); err != nil {
+		log.Println("auto launch:", err)
+	}
 	if cfg.ShowInDock {
 		mygo.App.Dock.Show()
 	} else {
@@ -96,13 +114,6 @@ func initializeApplication(icons Icons) {
 		}
 	}
 	config := flow.ConfigFromSettings(cfg)
-	if historyStore != nil && cfg.AudioRetentionDays > 0 {
-		if removed, err := historyStore.DeleteAudioByDuration(context.Background(), cfg.AudioRetentionDays); err != nil {
-			log.Println("audio retention:", err)
-		} else if removed > 0 {
-			log.Printf("audio retention removed %d files", removed)
-		}
-	}
 
 	// The hub window: the tray click opens the whole window, whose
 	// sidebar switches between dashboard, providers, history, dictionary,
@@ -112,6 +123,13 @@ func initializeApplication(icons Icons) {
 	dark := mygo.Theme.IsDark()
 	micDevices, micDefaultLabel := loadMicDevices()
 	hubApp := hub.NewApp()
+	hubApp.SetOnLaunchHomeApp(func(name, url string) {
+		if name == "" || native.LaunchApplicationByName(name) != 0 {
+			if err := mygo.Shell.OpenExternal(url); err != nil {
+				log.Println("use case:", err)
+			}
+		}
+	})
 	if historyStore != nil {
 		hubApp.SetLibrary(historyStore)
 	}
@@ -133,32 +151,34 @@ func initializeApplication(icons Icons) {
 		return nil
 	})
 	hubApp.SetSettings(hub.SettingsView{
-		Appearance:            string(cfg.AppearancePreference),
-		DictationShortcut:     cfg.Shortcut.Accelerator,
-		TranslationShortcut:   cfg.TranslationShortcut.Accelerator,
-		AskAnythingShortcut:   cfg.AskAnythingShortcut.Accelerator,
-		ShortcutBindings:      hubShortcutBindings(cfg),
-		MicDevice:             cfg.MicDevice,
-		MicDevices:            micDevices,
-		MicDefaultLabel:       micDefaultLabel,
-		PushToTalk:            cfg.PushToTalk,
-		ShowLiveTranscript:    cfg.ShowLiveTranscript,
-		AutoPunctuation:       cfg.AutoPunctuation,
-		AddTrailingSpace:      cfg.AddTrailingSpace,
-		MuteWhileDictating:    cfg.MuteWhileDictating,
-		DictionaryLearning:    cfg.DictionaryLearning,
-		SaveAudio:             cfg.SaveAudio,
-		HistoryEnabled:        cfg.HistoryEnabled,
-		SendFocusedAppContext: cfg.SendFocusedAppContext,
-		LaunchAtLogin:         cfg.LaunchAtLogin,
-		MicPermission:         native.AudioPermissionStatus() == 1,
-		Accessibility:         native.AccessibilityPermission(false),
-		Language:              cfg.Language,
-		TranslationTargets:    cfg.TranslationTargetLanguages,
-		PreferredLanguages:    cfg.PreferredLanguages,
-		PlaySoundOnRecord:     cfg.PlaySoundOnRecord,
-		ShowInDock:            cfg.ShowInDock,
-		HistoryRetentionDays:  cfg.HistoryRetentionDays,
+		Appearance:               string(cfg.AppearancePreference),
+		DictationShortcut:        cfg.Shortcut.Accelerator,
+		TranslationShortcut:      cfg.TranslationShortcut.Accelerator,
+		AskAnythingShortcut:      cfg.AskAnythingShortcut.Accelerator,
+		ShortcutBindings:         hubShortcutBindings(cfg),
+		MicDevice:                cfg.MicDevice,
+		MicDevices:               micDevices,
+		MicDefaultLabel:          micDefaultLabel,
+		PushToTalk:               cfg.PushToTalk,
+		ShowLiveTranscript:       cfg.ShowLiveTranscript,
+		AutoPunctuation:          cfg.AutoPunctuation,
+		AddTrailingSpace:         cfg.AddTrailingSpace,
+		MuteWhileDictating:       cfg.MuteWhileDictating,
+		DictionaryLearning:       cfg.DictionaryLearning,
+		SaveAudio:                cfg.SaveAudio,
+		HistoryEnabled:           cfg.HistoryEnabled,
+		SendFocusedAppContext:    cfg.SendFocusedAppContext,
+		LaunchAtLogin:            cfg.LaunchAtLogin,
+		MicPermission:            native.AudioPermissionStatus() == 1,
+		Accessibility:            native.AccessibilityPermission(false),
+		Language:                 cfg.Language,
+		TranslationTargets:       cfg.TranslationTargetLanguages,
+		PreferredLanguages:       cfg.PreferredLanguages,
+		PlaySoundOnRecord:        cfg.PlaySoundOnRecord,
+		ShowInDock:               cfg.ShowInDock,
+		HistoryRetentionDays:     cfg.HistoryRetentionDays,
+		InterfaceLanguageHistory: cfg.InterfaceLanguageHistory,
+		TranslationTargetHistory: cfg.TranslationTargetHistory,
 	})
 	hubApp.SetOnPickDictionaryCSV(func() (string, []byte, error) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "导入 CSV", Filters: []mygo.FileFilter{{Name: "CSV", Extensions: []string{"csv"}}}})
@@ -184,6 +204,8 @@ func initializeApplication(icons Icons) {
 			next.SetAccelerators(key, v.ShortcutBindings[hubKey])
 		}
 		next.Language = v.Language
+		next.InterfaceLanguageHistory = v.InterfaceLanguageHistory
+		next.TranslationTargetHistory = v.TranslationTargetHistory
 		target := next.TranslationTargetLanguage
 		if !slices.Equal(next.TranslationTargetLanguages, v.TranslationTargets) {
 			target = ""
@@ -281,10 +303,8 @@ func initializeApplication(icons Icons) {
 		resetKeyboard: func() { native.ResetPressingKeycodes() },
 	}
 
-	// Typeless hub window: 1080×750 (hub.WindowSize). Its minimum is the
-	// 210 sidebar plus the 540 main pane, by the same window height ratio.
+	// Typeless Zp/pa: 1080×750, minimum 988×685, saved visible geometry.
 	hubWidth, hubHeight := hub.WindowSize()
-	hubMinWidth, hubMinHeight := 210+540, 520
 	backgroundColor := "#FFFFFF"
 	if dark {
 		backgroundColor = "#242121"
@@ -302,6 +322,13 @@ func initializeApplication(icons Icons) {
 		Content:              ui.View(hubApp.View),
 	})
 	hubApp.SetWindow(hubWin)
+	if geometry, ok := restoreHubGeometry(cfg.WindowSizeMap[hubSizeKey], mygo.Screen.Displays()); ok {
+		hubWin.SetBounds(geometry)
+		if cfg.WindowSizeMap[hubSizeKey].IsMaximized {
+			hubWin.Maximize()
+		}
+	}
+	observeHubGeometry(hubWin, settingsStore)
 	// yo leaves editing on page-event--hub--window-blurred/closed.
 	hubWin.OnBlur(func() { mygo.RunOnMain(func() { hubApp.CancelShortcutCapture(); hubApp.BlurGuide() }) })
 	hubWin.OnFocus(func() {
@@ -348,7 +375,7 @@ func initializeApplication(icons Icons) {
 		wordLearning = learning.NewManager(learning.Options{
 			Enabled:        func() bool { return settingsStore.Get().DictionaryLearning },
 			HistoryEnabled: func() bool { return settingsStore.Get().HistoryEnabled },
-			ReadInput:      insert.ReadInputState,
+			ReadInput:      insert.ReadLearningInputState,
 			KeySource: func(fn func(learning.KeyEvent)) func() {
 				return native.KeyboardOnKey(func(e native.KeyEvent) {
 					fn(learning.KeyEvent{Key: e.Key, Pressed: e.Pressed})
@@ -385,7 +412,48 @@ func initializeApplication(icons Icons) {
 		}
 	}})
 	if historyStore != nil {
+		// Typeless rc/ac: history every minute, disk watermarks hourly.
+		cleanupContext, stopCleanup := context.WithCancel(context.Background())
+		cleanupDone := make(chan struct{})
+		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { stopCleanup(); <-cleanupDone })
+		go func() {
+			defer close(cleanupDone)
+			historyTick := time.NewTicker(time.Minute)
+			diskTick := time.NewTicker(time.Hour)
+			defer historyTick.Stop()
+			defer diskTick.Stop()
+			cleanDisk := func() {
+				state := machine.State()
+				active := ""
+				if state.Phase != recording.PhaseIdle && state.Phase != recording.PhaseError {
+					active = state.Context.SessionID
+				}
+				if _, err := historyStore.CleanupAudioDisk(cleanupContext, recordingsDir, active); err != nil && cleanupContext.Err() == nil {
+					log.Println("disk cleanup:", err)
+				}
+			}
+			cleanDisk()
+			for {
+				select {
+				case <-cleanupContext.Done():
+					return
+				case <-historyTick.C:
+					state := machine.State()
+					if state.Phase != recording.PhaseIdle && state.Phase != recording.PhaseError {
+						continue
+					}
+					if _, err := historyStore.CleanupHistory(cleanupContext, settingsStore.Get().HistoryRetentionDays); err != nil && cleanupContext.Err() == nil {
+						log.Println("history cleanup:", err)
+					}
+				case <-diskTick.C:
+					cleanDisk()
+				}
+			}
+		}()
+	}
+	if historyStore != nil {
 		hubApp.SetHistoryActions(hub.HistoryActions{
+			OpenURL:     mygo.Shell.OpenExternal,
 			OpenAudio:   func(id string) (io.ReadSeekCloser, error) { return historyStore.OpenAudio(context.Background(), id) },
 			ExportAudio: func(id, title string) (bool, error) { return exportHistoryAudio(historyStore, hubWin, id, title) },
 			Retry: func(id string, refine bool) error {
@@ -429,8 +497,10 @@ func initializeApplication(icons Icons) {
 				log.Println("open microphone help:", err)
 			}
 		},
-		settings: func() { mygo.RunOnMain(func() { hubApp.OpenMenu(hub.MenuSettings); hubApp.Show() }) },
+		settings:            func() { mygo.RunOnMain(func() { hubApp.OpenMenu(hub.MenuSettings); hubApp.Show() }) },
+		translationSettings: func() { mygo.RunOnMain(hubApp.OpenTranslationSettings) },
 	})
+	// Explicit user extension: preserve the two-line live transcript preview.
 	floatUI.setLiveTranscript(cfg.ShowLiveTranscript)
 	controller.floatUI = floatUI
 	var microphoneHint microphoneNotice

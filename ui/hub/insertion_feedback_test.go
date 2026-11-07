@@ -47,18 +47,14 @@ func TestAnswerInsertionFeedbackDoesNotPolluteCopiedText(t *testing.T) {
 	}
 }
 
-func TestHistoryDetailsShowInsertionAndRefinementFallback(t *testing.T) {
+func TestHistoryPreservesRefinementFallbackWithoutExtraDetails(t *testing.T) {
 	a, r, _ := historyUIFixture(t)
-	r.ModeMeta, _ = json.Marshal(history.Meta{Transcript: "原转写", Refinement: &history.Refinement{Kind: "fallback"}, Insertion: &history.Insertion{Verification: "unknown", Method: "native", Error: "text-mismatch"}})
+	r.ModeMeta, _ = json.Marshal(history.Meta{Transcript: "原转写", Refinement: &history.Refinement{Kind: "fallback"}})
 	a.records = []history.Record{r}
 	tt := ui.NewTester(a.View, 1080, 750)
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	if err := tt.Click("查看详情"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("无法验证插入结果") || !tt.HasText("润写失败，已保留原始转写") {
-		t.Fatal("history lost insertion/refinement warnings")
+	if !tt.HasText("润写失败，已使用原始转写。") || tt.HasText("查看详情") {
+		t.Fatal("fallback missing or unsupported details exposed")
 	}
 }

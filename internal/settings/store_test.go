@@ -14,7 +14,7 @@ import (
 func TestStoreMissingFileReturnsDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	got := NewStore(path).Get()
-	if !got.ShowInDock || got.Language != "en" {
+	if !got.ShowInDock || got.Language != "" {
 		t.Fatalf("missing file settings = %+v, want defaults", got)
 	}
 }
@@ -148,13 +148,13 @@ func TestStoreRoundTrip(t *testing.T) {
 
 	next := Defaults()
 	next.Language = "zh-CN"
-	next.ShowLiveTranscript = false
+	next.LaunchAtLogin = false
 	if err := store.Save(next); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
 	reopened := NewStore(path).Get()
-	if reopened.Language != "zh-CN" || reopened.ShowLiveTranscript {
+	if reopened.Language != "zh-CN" || reopened.LaunchAtLogin {
 		t.Fatalf("reopened settings = %+v", reopened)
 	}
 }
@@ -200,8 +200,8 @@ func TestStoreReset(t *testing.T) {
 	if err := store.Reset(); err != nil {
 		t.Fatalf("Reset: %v", err)
 	}
-	if got := store.Get(); got.Language != "en" {
-		t.Fatalf("Language after reset = %q, want en", got.Language)
+	if got := store.Get(); got.Language != "" {
+		t.Fatalf("Language after reset = %q, want first-launch system detection", got.Language)
 	}
 }
 

@@ -117,18 +117,20 @@ func TestInterfaceDropdownKeyboardAndDismissal(t *testing.T) {
 	if err := tt.Click("界面语言: 简体中文（中国大陆）"); err != nil {
 		t.Fatal(err)
 	}
-	// Typeless lists the selected Chinese first, then English.
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeyDown)
+	// Search the full original catalog, then choose English by keyboard.
+	tt.Type("English")
+	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	if a.settings.Language != "en" || a.languageDialog != "" || !a.modalOpen {
-		t.Fatal("keyboard did not choose English inline")
+		t.Fatalf("keyboard did not choose English inline: language=%q dialog=%q modal=%v", a.settings.Language, a.languageDialog, a.modalOpen)
 	}
 	tt.SetLocale("en")
 	if err := tt.Click("Interface language: English"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
+	tt.Type("zh-CN")
 	tt.Frame()
 	if !tt.HasText("简体中文（中国大陆）") {
 		t.Fatal("language popup did not reopen")

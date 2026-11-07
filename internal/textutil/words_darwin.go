@@ -23,8 +23,15 @@ var wordICU struct {
 // including dictionary segmentation for Thai and other unspaced scripts.
 // Each call owns its iterator; only immutable function pointers are shared.
 func WordCount(text string) (int, error) {
+	ranges, err := WordRanges(text)
+	return len(ranges), err
+}
+
+// WordRanges uses the same local ICU dictionaries as WordCount, retaining
+// boundaries so a correction cannot cut a Chinese word at a shared character.
+func WordRanges(text string) ([]WordRange, error) {
 	if text == "" {
-		return 0, nil
+		return nil, nil
 	}
 	wordICU.once.Do(func() {
 		h, err := purego.Dlopen("/usr/lib/libicucore.A.dylib", purego.RTLD_LAZY|purego.RTLD_LOCAL)
@@ -47,7 +54,7 @@ func WordCount(text string) (int, error) {
 		}
 	})
 	if wordICU.err != nil {
-		return 0, fmt.Errorf("word segmentation unavailable: %w", wordICU.err)
+		return nil, fmt.Errorf("word segmentation unavailable: %w", wordICU.err)
 	}
 	encoded := utf16.Encode([]rune(text))
 	var status int32
@@ -56,14 +63,16 @@ func WordCount(text string) (int, error) {
 		if iterator != 0 {
 			wordICU.close(iterator)
 		}
-		return 0, fmt.Errorf("word segmentation failed: ICU status %d", status)
+		return nil, fmt.Errorf("word segmentation failed: ICU status %d", status)
 	}
 	defer func() { wordICU.close(iterator); runtime.KeepAlive(encoded) }()
-	count := 0
-	for wordICU.next(iterator) != -1 {
+	var ranges []WordRange
+	start := 0
+	for end := wordICU.next(iterator); end != -1; end = wordICU.next(iterator) {
 		if wordICU.status(iterator) >= 100 {
-			count++
+			ranges = append(ranges, WordRange{Start: start, End: int(end)})
 		}
+		start = int(end)
 	} // UBRK_WORD_NONE_LIMIT
-	return count, nil
+	return ranges, nil
 }

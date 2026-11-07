@@ -213,6 +213,7 @@ func (a *App) settingsSection(c *ui.Context, p palette) {
 			a.switchRow(c, p, "login", "登录时启动应用", "当您的计算机启动时自动打开SayRel。", &a.settings.LaunchAtLogin, &changed)
 			a.switchRow(c, p, "dock", "在Dock中显示应用", "在您的Mac Dock中显示SayRel以便快速访问。", &a.settings.ShowInDock, &changed)
 		})
+
 		group(c, p, "learning", "词典", func() {
 			row(c, p, "从编辑中学习词汇", "在本机读取最近一次口述的修改，生成待确认的词汇建议。学习过程不发送输入框文字。", func() {
 				if typelessSwitch(c, p, "sw-dictionary-learning", "从编辑中学习词汇开关", &a.settings.DictionaryLearning).Changed() {

@@ -18,7 +18,8 @@ var (
 	// spaces, dots, apostrophes and hyphens in between.
 	wordShapeRe = regexp.MustCompile(`^[\pL\pM][\pL\pM .'-]*[\pL\pM]$`)
 	// hanRe detects CJK ideographs, mirroring /\p{Script=Han}/u.
-	hanRe = regexp.MustCompile(`\p{Han}`)
+	hanRe   = regexp.MustCompile(`\p{Han}`)
+	latinRe = regexp.MustCompile(`\p{Latin}`)
 	// forbiddenRe rejects words containing digits, newlines, or the original's
 	// disallowed characters @ : / \.
 	forbiddenRe = regexp.MustCompile(`[0-9\n\r@:/\\]`)
@@ -84,6 +85,14 @@ func CorrectedWords(inserted, edited string) []string {
 	}
 
 	var candidates []string
+	positions := make([]int, len(changes))
+	position := 0
+	for i, change := range changes {
+		positions[i] = position
+		if !change.Removed {
+			position += textutil.UTF16Len(change.Value)
+		}
+	}
 	for i := 0; i < len(changes)-1; i++ {
 		old, replacement := changes[i], changes[i+1]
 		if !old.Removed || !replacement.Added {
@@ -91,6 +100,24 @@ func CorrectedWords(inserted, edited string) []string {
 		}
 		word := strings.TrimSpace(replacement.Value)
 		removed := strings.TrimSpace(old.Value)
+		if hanRe.MatchString(word) {
+			if latinRe.MatchString(word) {
+				continue
+			}
+			start := positions[i+1]
+			end := start + textutil.UTF16Len(replacement.Value)
+			if ranges, err := textutil.WordRanges(after); err == nil {
+				for _, wordRange := range ranges {
+					if wordRange.Start < start && start < wordRange.End {
+						start = wordRange.Start
+					}
+					if wordRange.Start < end && end < wordRange.End {
+						end = wordRange.End
+					}
+				}
+				word = strings.TrimSpace(textutil.UTF16Substring(after, start, end))
+			}
+		}
 		wordLen := textutil.UTF16Len(word)
 		removedLen := textutil.UTF16Len(removed)
 		if removed == "" || removedLen > 60 || wordLen < 2 || wordLen > 60 || forbiddenRe.MatchString(word) {
@@ -102,8 +129,13 @@ func CorrectedWords(inserted, edited string) []string {
 		if strings.ToLower(word) == strings.ToLower(removed) {
 			continue
 		}
-		if hanRe.MatchString(word) && wordLen > 8 {
-			continue
+		if hanRe.MatchString(word) {
+			// Some editors expose uncommitted pinyin as ordinary AX text.
+			// Conservatively skip mixed Han/Latin corrections such as 青nan;
+			// genuine mixed-script terms can still be added manually.
+			if wordLen > 8 || latinRe.MatchString(word) {
+				continue
+			}
 		}
 		candidates = append(candidates, word)
 	}

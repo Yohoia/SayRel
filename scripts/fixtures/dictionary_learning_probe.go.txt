@@ -77,8 +77,8 @@ func runDictionaryLearningProbe() {
 		report["native_insertion"], report["dictionary_learning"] = "failed", "failed"
 		return
 	}
-	const inserted = "今天下午我准备去商店买一些东西，然后回家整理项目记录。"
-	const edited = "今天下午我准备去星河书屋买一些东西，然后回家整理项目记录。"
+	const inserted = "今天下午我准备去商店买几本书，然后回家整理项目记录。"
+	const edited = "今天下午我准备去青煵书店买几本书，然后回家整理项目记录。"
 	saved := mygo.Clipboard.ReadText()
 	space := false
 	out := insert.InsertText(inserted, insertion.InsertOptions{AddTrailingSpace: &space,
@@ -89,9 +89,11 @@ func runDictionaryLearningProbe() {
 		return
 	}
 	report["native_insertion"] = "passed"
+	var editingElapsed atomic.Int64
 	m := learning.NewManager(learning.Options{
-		Enabled: func() bool { return true }, ReadInput: insert.ReadInputState,
+		Enabled: func() bool { return true }, ReadInput: insert.ReadLearningInputState,
 		KeySource: func(func(learning.KeyEvent)) func() { return func() {} },
+		Now: func() time.Time { return time.Now().Add(time.Duration(editingElapsed.Load()) * time.Second) },
 	})
 	defer m.Clear()
 	m.TrackInsertedDictation(learning.TrackInput{RequestID: "empty-native-editor", Before: *before, Inserted: inserted})
@@ -99,15 +101,31 @@ func runDictionaryLearningProbe() {
 	// as the manual Notes acceptance. AX reads and stable-edit polling remain
 	// real; the unused Enter-key subscription above is a no-op.
 	time.Sleep(1100 * time.Millisecond)
-	mygo.RunOnMain(func() {
-		text := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), edited+"\x00")
-		learningProbeEditor.Send(objc.RegisterName("setString:"), text)
-	})
+	setText := func(value string, elapsed int64) {
+		mygo.RunOnMain(func() {
+			text := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), value+"\x00")
+			learningProbeEditor.Send(objc.RegisterName("setString:"), text)
+			editingElapsed.Store(elapsed)
+		})
+	}
+	// The native text path is real; the clock advances so slow composition
+	// can be tested without making this probe take more than thirty seconds.
+	setText("今天下午我准备去青nan买几本书，然后回家整理项目记录。", 10)
+	time.Sleep(3 * time.Second)
+	if len(m.ListSuggestions()) != 0 {
+		report["reason"] = "uncommitted_pinyin_suggested"
+		report["dictionary_learning"] = "failed"
+		return
+	}
+	setText("今天下午我准备去青nan书店买几本书，然后回家整理项目记录。", 20)
+	time.Sleep(1100 * time.Millisecond)
+	setText(edited, 30)
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		items := m.ListSuggestions()
-		if len(items) == 1 && items[0].Word == "星河书屋" {
+		if len(items) == 1 && items[0].Word == "青煵书店" {
 			report["dictionary_learning"] = "passed"
+			report["active_composition_past_fifteen_seconds"] = "passed"
 			break
 		}
 		time.Sleep(50 * time.Millisecond)

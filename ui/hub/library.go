@@ -6,6 +6,8 @@ import (
 	"github.com/yohoia/mygo-sayrel/internal/history"
 )
 
+const historyPageSize = 50 // Typeless getPaginatedList.
+
 // Library reuses the existing SayRel stores. The UI never creates sample
 // records or a second persistence model.
 type Library interface {
@@ -26,7 +28,7 @@ func (a *App) refreshLibrary() {
 	}
 	a.refreshStatistics()
 	ctx := context.Background()
-	records, err := a.library.List(ctx, 100, 0)
+	records, err := a.library.List(ctx, historyPageSize, 0)
 	if err != nil {
 		a.libraryError = err.Error()
 		return
@@ -37,7 +39,7 @@ func (a *App) refreshLibrary() {
 		return
 	}
 	a.records, a.words, a.libraryError = records, words, ""
-	a.historyHasMore = len(records) == 100
+	a.historyHasMore = len(records) == historyPageSize
 }
 
 // RefreshHistory updates the visible library and aggregates after recording
@@ -65,12 +67,12 @@ func (a *App) loadMoreHistory() {
 	if a.library == nil || !a.historyHasMore {
 		return
 	}
-	records, err := a.library.List(context.Background(), 100, len(a.records))
+	records, err := a.library.List(context.Background(), historyPageSize, len(a.records))
 	if err != nil {
 		a.libraryError = err.Error()
 		a.historyHasMore = false
 		return
 	}
 	a.records = append(a.records, records...)
-	a.historyHasMore = len(records) == 100
+	a.historyHasMore = len(records) == historyPageSize
 }

@@ -1,7 +1,6 @@
-// Package insertion ports SayRel's src/main/services/insertion.ts and the
-// InsertionOutcome helpers from src/shared/insertion.ts. Native input and
-// clipboard access are injected through Backend so the delivery/verification
-// state machine can be tested without loading the Swift helpers.
+// Package insertion adapts Typeless's native insertText/insertRichText and
+// reply/replace contract. Target snapshots and post-insertion verification
+// are local safeguards; they are not a reconstruction of its native binary.
 package insertion
 
 import (
@@ -111,11 +110,15 @@ func (s *Service) readRaw(timeoutMs int32) (rawInputState, bool) {
 // parseSnapshot mirrors inputSnapshotSchema.safeParse: the literal field
 // requirements plus the caret/selection bounds check.
 func parseSnapshot(raw rawInputState) (*InputSnapshot, bool) {
+	return parseInputSnapshot(raw, false)
+}
+
+func parseInputSnapshot(raw rawInputState, allowMarkedText bool) (*InputSnapshot, bool) {
 	if raw.TargetID == nil || raw.HasFocus == nil || raw.SecureInput == nil || raw.Value == nil ||
 		raw.CaretLocation == nil || raw.SelectionLength == nil || raw.HasMarkedText == nil {
 		return nil, false
 	}
-	if !*raw.HasFocus || *raw.SecureInput || *raw.HasMarkedText {
+	if !*raw.HasFocus || *raw.SecureInput || (*raw.HasMarkedText && !allowMarkedText) {
 		return nil, false
 	}
 	if textutil.UTF16Len(*raw.Value) > 12000 {
@@ -227,6 +230,18 @@ func (s *Service) ReadInputState(timeoutMs int32) *InputSnapshot {
 	if !ok {
 		return nil
 	}
+	return snap
+}
+
+// ReadLearningInputState preserves the composition flag so the learner can
+// wait for committed text. Insertion still uses ReadInputState and rejects
+// composition. All focus, password, required-field and bounds checks remain.
+func (s *Service) ReadLearningInputState(timeoutMs int32) *InputSnapshot {
+	raw, ok := s.readRaw(timeoutMs)
+	if !ok {
+		return nil
+	}
+	snap, _ := parseInputSnapshot(raw, true)
 	return snap
 }
 

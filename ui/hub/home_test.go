@@ -78,7 +78,7 @@ func TestHomeLayoutAndActions(t *testing.T) {
 					t.Errorf("missing %q", label)
 				}
 			}
-			for _, label := range []string{"热门使用案例", "Gmail", "查看全部", "个性化", "洞察"} {
+			for _, label := range []string{"Gmail", "查看全部", "使用当前设置重新润写"} {
 				if tester.HasText(label) {
 					t.Errorf("home must not show %q", label)
 				}

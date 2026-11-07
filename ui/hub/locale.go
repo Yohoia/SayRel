@@ -8,11 +8,12 @@ import (
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/ui"
+	"github.com/yohoia/mygo-sayrel/ui/locale"
 )
 
 // These literal-string catalogs are not mygo/i18n catalogs. Declare their
 // languages explicitly so App.SetLocale does not resolve Chinese to English.
-func init() { mygo.App.SetLanguages("en", "zh-CN") }
+func init() { mygo.App.SetLanguages(locale.Supported()...) }
 
 // Source strings from Typeless's zh-CN/en catalogs, with the SayRel name.
 //
@@ -39,12 +40,13 @@ var chineseCatalog = func() map[string]string {
 }()
 
 func localized(c *ui.Context, value string) string {
-	if strings.HasPrefix(c.Locale(), "zh") {
+	lang := locale.Canonical(c.Locale())
+	if lang == "zh-CN" {
 		if translated, ok := chineseCatalog[value]; ok {
 			return translated
 		}
 	}
-	if strings.HasPrefix(c.Locale(), "en") {
+	if strings.HasPrefix(lang, "en") {
 		if translated, ok := englishCatalog[value]; ok {
 			return translated
 		}
@@ -53,7 +55,22 @@ func localized(c *ui.Context, value string) string {
 			return englishCatalog["自动检测"] + " (" + suffix
 		}
 	}
-	return value
+	if lang == "zh-CN" {
+		return value
+	}
+	fallback := value
+	if translated := englishCatalog[value]; translated != "" {
+		fallback = translated
+	}
+	return locale.Literal(lang, value, fallback)
 }
 
 func hubText(c *ui.Context, value string) ui.Element { return ui.Text(c, localized(c, value)) }
+
+func sourceText(c *ui.Context, key string, values map[string]string) string {
+	text := locale.Text(c.Locale(), key)
+	for name, value := range values {
+		text = strings.ReplaceAll(text, "{{"+name+"}}", value)
+	}
+	return text
+}

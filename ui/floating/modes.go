@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yohoia/mygo-sayrel/ui/brand"
+	"github.com/yohoia/mygo-sayrel/ui/locale"
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
 )
@@ -26,11 +27,10 @@ var catalogs = func() map[string]map[string]string {
 }()
 
 func ft(c *ui.Context, key string) string {
-	lang := "en"
-	if strings.HasPrefix(c.Locale(), "zh") {
-		lang = "zh-CN"
+	if value := locale.Text(c.Locale(), key); value != "" {
+		return value
 	}
-	return catalogs[lang][key]
+	return catalogs["en"][key]
 }
 
 type Language struct{ Code, Label string }
@@ -207,23 +207,17 @@ func shortcutCaps(c *ui.Context, shortcut string) {
 
 func floatingLogo(c *ui.Context) { brand.Symbol(c) }
 
-func LanguageLabel(locale, code string) string {
-	lang := "en"
-	if strings.HasPrefix(locale, "zh") {
-		lang = "zh-CN"
-	}
+func LanguageLabel(languageCode, code string) string {
+	lang := locale.Canonical(languageCode)
 	key := "language_selector__option__" + strings.ReplaceAll(strings.ToLower(code), "-", "_")
-	if label := catalogs[lang][key]; label != "" {
+	if label := locale.Text(lang, key); label != "" {
 		return label
 	}
 	// SayRel ModeIndicator.tsx falls back to Intl.DisplayNames for base
 	// codes saved before the Typeless catalog (e.g. zh, rather than zh-CN).
 	// Use CLDR names for that display fallback; keep the saved code intact.
 	if tag, err := language.Parse(code); err == nil {
-		names := display.English.Languages()
-		if lang == "zh-CN" {
-			names = display.Chinese.Languages()
-		}
+		names := display.Languages(language.Make(lang))
 		if label := names.Name(tag); label != "" {
 			return label
 		}
@@ -232,10 +226,10 @@ func LanguageLabel(locale, code string) string {
 }
 
 func fl(c *ui.Context, value string) string {
-	if strings.HasPrefix(c.Locale(), "zh") {
+	if locale.Canonical(c.Locale()) == "zh-CN" {
 		if s := catalogs["zh-CN"][value]; s != "" {
 			return s
 		}
 	}
-	return value
+	return locale.Literal(c.Locale(), value, value)
 }

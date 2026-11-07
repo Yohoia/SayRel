@@ -1,5 +1,9 @@
 package providers
 
+// These prompts are the retained local provider adaptation. Typeless ships
+// no dictation prompt in its client: its /ai/voice_flow implementation is
+// hosted and cannot be verified from the 2.10.0 application bundle.
+
 import (
 	"encoding/json"
 	"strings"

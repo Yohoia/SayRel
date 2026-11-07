@@ -120,7 +120,7 @@ func ProviderPresets(qwenAPIKey, deepseekAPIKey string) providers.ServiceProvide
 func DefaultConfig(qwenAPIKey, deepseekAPIKey string) Config {
 	return Config{
 		DictationMode:         recording.ModeVoiceTranscript,
-		AutoDetectLanguage:    true,
+		AutoDetectLanguage:    false,
 		PolishLevel:           "light",
 		WritingStyle:          "neutral",
 		AutoPunctuation:       true,
@@ -144,16 +144,15 @@ func ConfigFromSettings(s settings.Settings) Config {
 		TranscriptionLanguage:     s.TranscriptionLanguage,
 		TranslationTargetLanguage: s.TranslationTargetLanguage,
 		PreferredLanguages:        s.PreferredLanguages,
-		PolishLevel:               s.PolishLevel,
-		WritingStyle:              s.WritingStyle,
+		PolishLevel:               "light", // Fixed local provider adaptation; Typeless has no level setting.
+		WritingStyle:              "neutral",
 		AutoPunctuation:           s.AutoPunctuation,
 		AddTrailingSpace:          s.AddTrailingSpace,
-		CustomInstructions:        s.CustomInstructions,
 		SendFocusedAppContext:     s.SendFocusedAppContext,
 		SendScreenContext:         s.SendScreenContext,
 		HistoryEnabled:            s.HistoryEnabled,
 		SaveAudio:                 s.SaveAudio,
-		DictionaryLearning:        s.DictionaryLearning,
+		DictionaryLearning:        s.DictionaryLearning, // Authorized local confirmation adapter.
 		Providers:                 s.ServiceProviders,
 		WebSearch:                 s.WebSearch,
 	}
@@ -274,7 +273,10 @@ func (c *Controller) StartIssue(mode recording.Mode) *recording.Issue {
 // Practice requires a writing model even for dictation, like requireRefinement
 // in SayRel recordingMachine.start. A raw fallback must not look like a
 // successfully refined practice.
-func (c *Controller) StartPracticeIssue(_ recording.Mode, snapshot any) *recording.Issue {
+func (c *Controller) StartPracticeIssue(mode recording.Mode, snapshot any) *recording.Issue {
+	if mode == recording.ModeTranslation {
+		return c.StartIssueWithConfig(mode, snapshot)
+	}
 	return c.StartIssueWithConfig(recording.ModeAskAnything, snapshot)
 }
 
@@ -293,6 +295,12 @@ func (c *Controller) StartIssueWithConfig(mode recording.Mode, snapshot any) *re
 	config, ok := snapshot.(Config)
 	if !ok {
 		config = c.currentConfig()
+	}
+
+	// Typeless checkTranslationModeAvailable rejects an unset target instead
+	// of silently translating into English.
+	if mode == recording.ModeTranslation && config.TranslationTargetLanguage == "" {
+		return &recording.Issue{Kind: recording.IssueTranslationTarget, Message: "No target language selected"}
 	}
 
 	services := []providers.Service{providers.ServiceTranscription}
@@ -624,6 +632,9 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		action := "question"
 		if session.Practice != nil && session.Practice.Target.Kind == "rewrite" {
 			action = "rewrite"
+			if session.Practice.Target.SelectedText == "" {
+				action = "write"
+			}
 		}
 		refined, err = providers.VoiceAction(ctx, rfProfile, rfModel, string(input.Mode), transcript.Text, target, appContext, action)
 		if err != nil {
@@ -723,7 +734,7 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 			Asr:              asr,
 			Refinement:       refinement,
 			DeliveryTiming:   &history.DeliveryTiming{CompletedAt: time.Now().UnixMilli()},
-			AIResult:         &history.AIResult{Text: refined, Delivery: aiDelivery, ExternalAction: externalAction, WebMetadata: webMetadata},
+			AIResult:         &history.AIResult{Text: refined, UserPrompt: transcript.Text, Delivery: aiDelivery, ExternalAction: externalAction, WebMetadata: webMetadata},
 		}
 		if input.Mode == recording.ModeAskAnything {
 			finalMeta.SelectedText = selectedText

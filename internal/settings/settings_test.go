@@ -13,8 +13,8 @@ func TestDefaults(t *testing.T) {
 	if !d.ShowInDock {
 		t.Fatalf("ShowInDock = false, want true")
 	}
-	if d.Language != "en" {
-		t.Fatalf("Language = %q, want en", d.Language)
+	if d.Language != "" {
+		t.Fatalf("Language = %q, want system detection on first launch", d.Language)
 	}
 	if d.AppearancePreference != ColorModeSystem {
 		t.Fatalf("AppearancePreference = %q, want system", d.AppearancePreference)
@@ -28,10 +28,10 @@ func TestDefaults(t *testing.T) {
 	if d.AskAnythingShortcut.Accelerator != "Fn+Space" || d.TranslationShortcut.Accelerator != "Fn+LeftShift" {
 		t.Fatalf("reference shortcuts = %q / %q", d.AskAnythingShortcut.Accelerator, d.TranslationShortcut.Accelerator)
 	}
-	if d.SoundVolume != 0.6 {
-		t.Fatalf("SoundVolume = %v, want 0.6", d.SoundVolume)
+	if d.SoundVolume != 0.4 {
+		t.Fatalf("SoundVolume = %v, want 0.4", d.SoundVolume)
 	}
-	if !d.HistoryEnabled || !d.SaveAudio || d.AudioRetentionDays != 30 || d.HistoryRetentionDays != 0 {
+	if !d.HistoryEnabled || !d.SaveAudio || d.AudioRetentionDays != 0 || d.HistoryRetentionDays != 0 {
 		t.Fatalf("history defaults = %+v", d)
 	}
 	if d.Provider.BaseURL != "https://api.openai.com/v1" {
@@ -55,8 +55,6 @@ func TestMergeNormalizes(t *testing.T) {
 	persisted.TranslationTargetLanguage = "fr"
 	persisted.Provider.APIKey = "secret"
 	persisted.Provider.Transcription = "offkey-cloud"
-	persisted.PolishLevel = "bad"
-	persisted.WritingStyle = "formal"
 
 	got := MergeSettings(&persisted)
 
@@ -75,12 +73,7 @@ func TestMergeNormalizes(t *testing.T) {
 	if got.Provider.Transcription != "sayrel-cloud" {
 		t.Fatalf("Provider.Transcription = %q, want sayrel-cloud", got.Provider.Transcription)
 	}
-	if got.PolishLevel != "light" {
-		t.Fatalf("PolishLevel = %q, want light", got.PolishLevel)
-	}
-	if got.WritingStyle != "formal" {
-		t.Fatalf("WritingStyle = %q, want formal", got.WritingStyle)
-	}
+
 }
 
 func TestMergeKeepsServiceProviders(t *testing.T) {
@@ -126,10 +119,10 @@ func TestNormalizeTranslationTargets(t *testing.T) {
 			t.Fatalf("got %v / %q, want %v / zh", langs, current, want)
 		}
 	})
-	t.Run("empty targets fallback", func(t *testing.T) {
+	t.Run("empty targets require selection", func(t *testing.T) {
 		langs, current := NormalizeTranslationTargets([]string{""}, "")
-		if want := []string{"en"}; !reflect.DeepEqual(langs, want) || current != "en" {
-			t.Fatalf("got %v / %q, want %v / en", langs, current, want)
+		if len(langs) != 0 || current != "" {
+			t.Fatalf("got %v / %q, want empty targets and current", langs, current)
 		}
 	})
 }

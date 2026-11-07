@@ -9,11 +9,8 @@ import (
 	"github.com/yohoia/mygo-sayrel/internal/history"
 )
 
-// Home page v2 (gy1/ey1 in Typeless DgIickWL.mjs). The local edition shows
-// one layout whatever the history: the "Speak, don't type" title, the three
-// shortcut rows and the Typeless insights heatmap on the left, and the
-// usage-stats rail on the right. Use cases and personalization are left out
-// (Settings keeps personalization).
+// Home page v2 follows Typeless gy1/ey1. The account service supplies
+// is_new_user; without an account response, use ey1 (the source fallback).
 
 type shortcutCard struct {
 	label       string
@@ -76,18 +73,30 @@ func (a *App) homePageV2(c *ui.Context, p palette) {
 		ui.Row(c).AlignItems(ui.Start).Children(func() {
 			// xO: 12px inset, rounded dotted surface, 24px section gap.
 			ui.Column(c).Width(leftWidth).Shrink(0).MinWidth(0).
-				Padding(12).Margin(0, 0, 24, 0).Gap(24).Radius(20).
+				Padding(12).Margin(0, 0, 24, 0).Gap(16).Radius(20).
 				Draw(func(painter *ui.Painter, r ui.Rect) { drawHomeDots(painter, r, dark) }).
 				Children(func() {
-					// Local edition: one home whatever the history, with no
-					// use cases or personalization (Settings keeps that).
-					a.homeShortcuts(c, p, leftWidth-24)
-					a.homeActivityPanel(c, p, leftWidth-24)
+					if a.homeNewUser {
+						a.homeShortcuts(c, p, leftWidth-24)
+						a.homeUseCases(c, p)
+					} else {
+						hubText(c, "洞察").Font("Prompt").FontSize(24).FixedLineHeight(28).FontWeight(500).TextColor(p.textTertiary)
+						a.homeInsightTiles(c, p)
+						a.homeActivityPanel(c, p, leftWidth-24)
+						a.homePersonalCard(c, p)
+					}
 				})
 			ui.Box(c).Width(columnGap).Shrink(0)
 			ui.Column(c).Width(statsRailWidth).Shrink(0).
 				Padding(12, 0, 0, 0).Gap(24).Children(func() {
-				a.homeStatsRail(c, p)
+				if a.homeNewUser {
+					a.homeStatsRail(c, p)
+				} else {
+					a.homeShortcutRail(c, p)
+					if pillButton(c, p, "home-use-cases", "热门使用案例", false).Clicked() {
+						c.OpenURL("https://typeless.com/use-cases")
+					}
+				}
 			})
 		})
 	})
@@ -186,10 +195,9 @@ func (a *App) homeShortcutRow(c *ui.Context, p palette, sc shortcutCard, last bo
 // homeKeyLabel shows a key as the settings caps do (Fs).
 func homeKeyLabel(key string) string { return shortcutKeyLabel(key) }
 
-// homeStatsRail is ly1 (DgIickWL.mjs:173903): four ze rows on
+// homeStatsRail is ly1 (DgIickWL.mjs:173903): five ze rows on
 // fill.container.thin, radius 20, padding 8, each a 16px icon and iy1's
 // 16/20 weight 700 value with a 12/20 weight 510 unit, "--" until loaded.
-// The local edition leaves out the personalization row.
 func (a *App) homeStatsRail(c *ui.Context, p palette) {
 	u := history.UsageStatistics{}
 	missing := a.statistics.value == nil
@@ -248,5 +256,9 @@ func (a *App) homeStatsRail(c *ui.Context, p palette) {
 				})
 			})
 		}
+		ui.Row(c).Padding(8).Gap(8).AlignItems(ui.Center).Tooltip(localized(c, "个性化")).Children(func() {
+			ui.Icon(c, referenceIcons["personal"]).Size(16, 16).TextColor(p.textPrimary)
+			hubText(c, "--").FontSize(16).FixedLineHeight(20).FontWeight(700).TextColor(p.textTertiary)
+		})
 	})
 }

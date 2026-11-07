@@ -3,6 +3,7 @@ package insertion
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -162,5 +163,27 @@ func TestReadInputState(t *testing.T) {
 	}
 	if s.ReadSelectedText(80) != nil {
 		t.Error("expected nil selection")
+	}
+}
+
+func TestLearningReaderPreservesCompositionWithoutAllowingInsertion(t *testing.T) {
+	marked := strings.Replace(snapshotJSON("青nan", 4), `"hasMarkedText":false`, `"hasMarkedText":true`, 1)
+	s := New(&fakeBackend{available: true, states: []string{marked, marked}})
+	if got := s.ReadInputState(80); got != nil {
+		t.Fatalf("insertion accepted composing input: %+v", got)
+	}
+	if got := s.ReadLearningInputState(80); got == nil || !got.HasMarkedText || got.Value != "青nan" {
+		t.Fatalf("learner cannot distinguish composition from unreadable input: %+v", got)
+	}
+	for _, invalid := range []string{
+		strings.Replace(marked, `"secureInput":false`, `"secureInput":true`, 1),
+		strings.Replace(marked, `"hasFocus":true`, `"hasFocus":false`, 1),
+		strings.Replace(marked, `"caretLocation":4`, `"caretLocation":40`, 1),
+		`{}`,
+	} {
+		reader := New(&fakeBackend{available: true, states: []string{invalid}})
+		if got := reader.ReadLearningInputState(80); got != nil {
+			t.Fatalf("learning reader bypassed snapshot protection: %+v", got)
+		}
 	}
 }

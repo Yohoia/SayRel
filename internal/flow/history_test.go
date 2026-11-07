@@ -55,38 +55,34 @@ func retryCompletion(t *testing.T, m *recording.Machine, refine bool) recording.
 }
 
 func TestHistoryRefinementUsesSavedTranscriptWithoutASROrInsertion(t *testing.T) {
-	for _, explicit := range []bool{false, true} {
-		t.Run(map[bool]string{false: "fallback", true: "explicit"}[explicit], func(t *testing.T) {
-			s := retryStore(t)
-			before := savedRow(t, s, history.Meta{Transcript: "saved raw", Asr: &history.Asr{Kind: "final", ProviderID: "original-asr", Path: "live"}, Refinement: &history.Refinement{Kind: "fallback"}}, "")
-			var calls atomic.Int32
-			rf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls.Add(1)
-				raw, _ := io.ReadAll(r.Body)
-				if !bytes.Contains(raw, []byte("saved raw")) {
-					t.Error("saved transcript not sent")
-				}
-				io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"new writing"}}]}`)
-			}))
-			defer rf.Close()
-			cfg := testConfig("", rf.URL)
-			cfg.Providers.Transcription = nil
-			cfg.HistoryEnabled = false
-			backend := &fakeInsertBackend{}
-			c := New(cfg, insertion.New(backend), s)
-			m := recording.New(c, recording.Options{})
-			defer m.Cancel()
-			out := retryCompletion(t, m, explicit)
-			if out.Err != nil || out.Result == nil || out.Result.Refined != "new writing" || out.Result.Delivery != "card" {
-				t.Fatalf("result=%+v", out)
-			}
-			after, _ := s.Get(context.Background(), "saved")
-			var meta history.Meta
-			json.Unmarshal(after.ModeMeta, &meta)
-			if calls.Load() != 1 || len(backend.clipboard) != 0 || after.CreatedAt != before.CreatedAt || meta.Asr.ProviderID != "original-asr" || meta.Asr.Path != "live" || meta.Insertion != nil {
-				t.Fatalf("retry changed identity or inserted: %+v", meta)
-			}
-		})
+	s := retryStore(t)
+	before := savedRow(t, s, history.Meta{Transcript: "saved raw", Asr: &history.Asr{Kind: "final", ProviderID: "original-asr", Path: "live"}, Refinement: &history.Refinement{Kind: "fallback"}}, "")
+	var calls atomic.Int32
+	rf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		raw, _ := io.ReadAll(r.Body)
+		if !bytes.Contains(raw, []byte("saved raw")) {
+			t.Error("saved transcript not sent")
+		}
+		io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"new writing"}}]}`)
+	}))
+	defer rf.Close()
+	cfg := testConfig("", rf.URL)
+	cfg.Providers.Transcription = nil
+	cfg.HistoryEnabled = false
+	backend := &fakeInsertBackend{}
+	c := New(cfg, insertion.New(backend), s)
+	m := recording.New(c, recording.Options{})
+	defer m.Cancel()
+	out := retryCompletion(t, m, true)
+	if out.Err != nil || out.Result == nil || out.Result.Refined != "new writing" || out.Result.Delivery != "card" {
+		t.Fatalf("result=%+v", out)
+	}
+	after, _ := s.Get(context.Background(), "saved")
+	var meta history.Meta
+	json.Unmarshal(after.ModeMeta, &meta)
+	if calls.Load() != 1 || len(backend.clipboard) != 0 || after.CreatedAt != before.CreatedAt || meta.Asr.ProviderID != "original-asr" || meta.Asr.Path != "live" || meta.Insertion != nil {
+		t.Fatalf("retry changed identity or inserted: %+v", meta)
 	}
 }
 
@@ -115,7 +111,7 @@ func TestHistoryAudioRetryKeepsOriginalFileAndUsesSavedPrivacyContext(t *testing
 	}
 	file := filepath.Join(t.TempDir(), "saved.ogg")
 	os.WriteFile(file, ogg, 0600)
-	before := savedRow(t, s, history.Meta{}, file)
+	before := savedRow(t, s, history.Meta{Transcript: "saved raw", Refinement: &history.Refinement{Kind: "fallback"}}, file)
 	s.Upsert(context.Background(), history.UpsertInput{ID: "saved", AudioContext: history.Str(`{"focusedApp":{"appName":"saved-app"},"visibleText":"private-screen"}`)})
 	var asrCalls atomic.Int32
 	asr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

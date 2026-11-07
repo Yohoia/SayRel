@@ -1,21 +1,21 @@
-// Package history mirrors the write path of SayRel's history service
-// (src/main/services/history.ts) for the first version: a local SQLite
-// history_v2 table that layers the original ASR transcript, the refined
-// text, and the final inserted text into modeMeta JSON.
+// Package history implements Typeless's local history_v2 and cleanup
+// behavior. ASR/refinement diagnostics and the local dictionary table are
+// provider-adapter extensions; hosted sync and traits are not reproduced.
 package history
 
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/yohoia/mygo-sayrel/internal/grounding"
+	"github.com/yohoia/mygo-sayrel/internal/textutil"
 	"github.com/yohoia/mygo-sayrel/internal/webaction"
 )
 
@@ -24,8 +24,9 @@ const (
 	StatusRecording  = "recording"
 	StatusProcessing = "processing"
 	StatusCompleted  = "completed"
-	StatusFailed     = "failed"
-	StatusCancelled  = "cancelled"
+	StatusFailed     = "error"
+	StatusCancelled  = "dismissed"
+	StatusArchived   = "archived"
 )
 
 // Asr mirrors the asr identity stored in modeMeta.
@@ -64,7 +65,8 @@ type DeliveryTiming struct {
 
 // AIResult mirrors aiResult.
 type AIResult struct {
-	Text           string              `json:"text"`
+	Text           string              `json:"refined_text"`
+	UserPrompt     string              `json:"user_prompt,omitempty"`
 	Delivery       string              `json:"delivery,omitempty"`
 	ExternalAction *webaction.Action   `json:"external_action,omitempty"`
 	WebMetadata    *grounding.Metadata `json:"web_metadata,omitempty"`
@@ -79,7 +81,41 @@ type Meta struct {
 	Refinement       *Refinement     `json:"refinement,omitempty"`
 	Insertion        *Insertion      `json:"insertion,omitempty"`
 	DeliveryTiming   *DeliveryTiming `json:"deliveryTiming,omitempty"`
-	AIResult         *AIResult       `json:"aiResult,omitempty"`
+	AIResult         *AIResult       `json:"ai_result,omitempty"`
+}
+
+// Accept the earlier local adapter keys when reading saved recordings. New
+// writes use Typeless's ai_result/refined_text/user_prompt contract.
+func (m *Meta) UnmarshalJSON(data []byte) error {
+	type wire Meta
+	var value struct {
+		wire
+		LegacyResult *AIResult `json:"aiResult"`
+	}
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*m = Meta(value.wire)
+	if m.AIResult == nil {
+		m.AIResult = value.LegacyResult
+	}
+	return nil
+}
+
+func (r *AIResult) UnmarshalJSON(data []byte) error {
+	type wire AIResult
+	var value struct {
+		wire
+		LegacyText string `json:"text"`
+	}
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*r = AIResult(value.wire)
+	if r.Text == "" {
+		r.Text = value.LegacyText
+	}
+	return nil
 }
 
 // Record mirrors HistoryRecord.
@@ -219,6 +255,14 @@ func (s *Store) UpdateExisting(ctx context.Context, in UpsertInput) error {
 }
 
 func (s *Store) upsert(ctx context.Context, in UpsertInput, existingOnly bool) error {
+	if in.Mode != nil {
+		mode := normalizeMode(*in.Mode)
+		in.Mode = &mode
+	}
+	if in.Status != nil {
+		status := normalizeStatus(*in.Status)
+		in.Status = &status
+	}
 	existing, found, err := s.get(ctx, in.ID)
 	if err != nil {
 		return err
@@ -302,30 +346,71 @@ func (s *Store) List(ctx context.Context, limit, offset int) ([]Record, error) {
 	return out, nil
 }
 
-// Delete removes one record.
+// Delete removes the row and its saved audio, as Typeless does.
 func (s *Store) Delete(ctx context.Context, id string) error {
-	_, err := s.db.Execute(ctx, `DELETE FROM history_v2 WHERE id = ?`, id)
+	r, err := s.Get(ctx, id)
+	if err != nil || r == nil {
+		return err
+	}
+	_, err = s.db.Execute(ctx, `DELETE FROM history_v2 WHERE id = ?`, id)
+	if err == nil {
+		removeAudio(r.AudioLocalPath)
+	}
 	return err
 }
 
-// Clear removes every record and returns the removed count.
-func (s *Store) Clear(ctx context.Context) (int64, error) {
-	res, err := s.db.Execute(ctx, `DELETE FROM history_v2`)
-	if err != nil {
-		return 0, err
+func removeAudio(path string) {
+	if path != "" {
+		_ = os.Remove(path)
 	}
-	return res.Changes, nil
 }
 
-// DeleteByDuration mirrors deleteByDuration: remove records older than
-// minAgeMs and return the removed count.
+// Clear explicitly deletes all rows, including a recent unfinished row.
+func (s *Store) Clear(ctx context.Context) (int64, error) {
+	return s.deleteBefore(ctx, time.Now().Add(24*time.Hour), true)
+}
+
+// DeleteByDuration preserves the newest unfinished row for one hour.
+// Typeless main.index.deobf.js:9716 (deleteByDuration).
 func (s *Store) DeleteByDuration(ctx context.Context, minAgeMs int64) (int64, error) {
-	cutoff := time.Now().Add(-time.Duration(minAgeMs) * time.Millisecond).UTC().Format(time.RFC3339Nano)
-	res, err := s.db.Execute(ctx, `DELETE FROM history_v2 WHERE created_at < ?`, cutoff)
-	if err != nil {
-		return 0, err
+	if minAgeMs < 0 {
+		return 0, nil
 	}
-	return res.Changes, nil
+	return s.deleteBefore(ctx, time.Now().Add(-time.Duration(minAgeMs)*time.Millisecond), false)
+}
+
+func (s *Store) deleteBefore(ctx context.Context, cutoff time.Time, force bool) (int64, error) {
+	var count int64
+	protected := ""
+	first := true
+	for {
+		rows, err := s.db.Query(ctx, `SELECT id, status, created_at, audio_local_path FROM history_v2 WHERE created_at < ? AND id != ? ORDER BY created_at DESC LIMIT 500`, cutoff.UTC().Format(time.RFC3339Nano), protected)
+		if err != nil {
+			return count, err
+		}
+		if len(rows.Values) == 0 {
+			return count, nil
+		}
+		for _, row := range rows.Values {
+			id := cellStr(row[0])
+			if first && !force {
+				at, err := time.Parse(time.RFC3339Nano, cellStr(row[2]))
+				if err == nil && cellStr(row[1]) != StatusCompleted && time.Since(at) <= time.Hour {
+					protected = id
+				}
+			}
+			first = false
+			if id == protected {
+				continue
+			}
+			result, err := s.db.Execute(ctx, `DELETE FROM history_v2 WHERE id = ?`, id)
+			if err != nil {
+				return count, err
+			}
+			count += result.Changes
+			removeAudio(cellStr(row[3]))
+		}
+	}
 }
 
 // CleanupHistory deletes history rows older than the configured number of
@@ -421,7 +506,7 @@ func (s *Store) AddDictionary(ctx context.Context, word, source string, language
 	if word == "" {
 		return DictionaryEntry{}, errors.New("word is required")
 	}
-	if utf8.RuneCountInString(word) > 100 {
+	if textutil.UTF16Len(word) > 100 {
 		return DictionaryEntry{}, errors.New("word exceeds 100 characters")
 	}
 	if existing, found, err := s.dictionaryByWord(ctx, word); err != nil {
@@ -455,7 +540,7 @@ func (s *Store) AddDictionary(ctx context.Context, word, source string, language
 // duplicate check.
 func (s *Store) UpdateDictionary(ctx context.Context, id, value string) (DictionaryEntry, error) {
 	word := strings.TrimSpace(value)
-	if word == "" || utf8.RuneCountInString(word) > 100 {
+	if word == "" || textutil.UTF16Len(word) > 100 {
 		return DictionaryEntry{}, errors.New("Enter 1 to 100 characters.")
 	}
 	existing, found, err := s.dictionaryByID(ctx, id)
@@ -576,7 +661,9 @@ func scanRecord(vals []any) Record {
 	var r Record
 	r.ID = cellStr(vals[0])
 	r.Status = cellStr(vals[1])
+	r.Status = normalizeStatus(r.Status)
 	r.Mode = cellStr(vals[2])
+	r.Mode = normalizeMode(r.Mode)
 	r.RefinedText = cellStr(vals[3])
 	r.Duration = cellF64(vals[4])
 	r.CreatedAt = cellStr(vals[5])

@@ -281,6 +281,9 @@
     "SayRel needs microphone access to work. Click here to re-enable it in System Settings.": "SayRel 需要麦克风访问权限才能工作。点击这里在系统设置中重新启用它。",
     "Something went wrong": "出现问题",
     "Couldn't finish writing. Click Retry to continue.": "无法完成写作。点击重试继续。",
-    "Get help": "获取帮助"
+    "Get help": "获取帮助",
+    "No target language selected": "未选择目标语言",
+    "Select a target language in Settings to enable translation.": "在设置中选择目标语言以启用翻译。",
+    "Open Settings": "打开设置"
   }
 }
