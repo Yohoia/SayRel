@@ -374,5 +374,17 @@
   "Enable the search provider first.": "Enable the search provider first.",
   "Web search failed (HTTP %d). Check the Tavily key and quota.": "Web search failed (HTTP %d). Check the Tavily key and quota.",
   "请先配置检索服务商的 API Key。": "Configure a search provider API key first.",
-  "有多个可用检索服务，请先选择默认服务。": "Multiple search providers are available. Select a default first."
+  "有多个可用检索服务，请先选择默认服务。": "Multiple search providers are available. Select a default first.",
+  "从编辑中学习词汇": "Learn words from edits",
+  "在本机读取最近一次口述的修改，生成待确认的词汇建议。学习过程不发送输入框文字。": "Read edits to your last dictation locally and suggest words for you to confirm. No input-box text is sent for learning.",
+  "建议词汇": "Suggested words",
+  "来自最近的口述编辑。请确认您希望 SayRel 记住的名称和术语。": "From your recent dictation edits. Add only names and terms you want SayRel to remember.",
+  "忽略": "Dismiss",
+  "已添加到词典": "Added to dictionary",
+  "撤销": "Undo",
+  "无法保存，请重试。": "Could not save. Please try again.",
+  "无法加载词典，请重试。": "Could not load the dictionary. Please try again.",
+  "SayRel会记住您从编辑建议中确认或手动添加的名称和术语。": "SayRel remembers names and terms you confirm from edit suggestions or add manually.",
+  "SayRel会从您的编辑中建议名称和术语。确认建议后即可添加到个人词典。": "SayRel suggests names and terms from your edits. Confirm a suggestion to add it to your dictionary.",
+  "从编辑中学习词汇开关": "Learn words from edits switch"
 }

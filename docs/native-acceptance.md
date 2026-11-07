@@ -87,3 +87,23 @@ GOCACHE=/private/tmp/mygo-sayrel-gocache go test -race ./... -count=1
 回归命令：`python3 scripts/check_answer_window.py`。脚本通过 Go overlay 调用真实 `answerWindow.Show`，另起一个自有测试进程保持前台，依次检查后台返回、关闭后重开、浮层覆盖、应用隐藏后返回。检查原生 `occlusionState`，不只检查 `IsVisible`。所有进程、文件均为临时测试对象，不读取设置、凭据或用户文档，不调用录音、模型和插入服务。
 
 对照命令：`python3 scripts/check_answer_window.py --baseline-ref 339197e`。旧版在浮层覆盖场景为 `visible=true, onScreen=false, level=3`；修复后为 `onScreen=true, level=1001`。独立前台测试还捕获过仅提高层级时应用隐藏后未显示，补充跨应用前置后通过。本轮没有重新执行真实 Fn+Space 录音，也没有实测多显示器或全屏 Space 切换。
+
+## 2026-11-06：F07 选文与页面上下文
+
+用户确认 Claude 已完成 F07 验收，本轮据此同步状态。实现包括提问模式选文补读、飞书选文字符处理、页面 URL、默认屏幕文字采集与内置采集黑名单，详见[功能对照清单](functional-parity-audit.md)。用户未转述逐项验收日志，因此不将此结论扩展为所有外部应用、浏览器与录音场景均通过。
+
+同步文档前的独立检查：`go test ./...`、`go vet ./...`、`python3 scripts/check_context_flow.py --build-only` 通过；最后一项仅编译探针。本轮没有重复启动实机探针、录音或模型请求。
+
+## 2026-11-06：F08 本地词典学习闭环
+
+设置开关、词典候选确认/忽略和 5 秒撤销已接入。验证使用合成输入读取、键盘订阅替身和临时 SQLite，覆盖从编辑产生候选到界面确认、忽略、撤销；开关及确认词条重启保留，未确认候选与撤销状态不恢复。关闭学习、新录音、取消、禁用与练习范围清理，以及重复词、过期、词条编辑/删除、存储错误和历史并发删除均有回归。实现与原版依据见[词典学习](dictionary-learning.md)。
+
+`go test ./...`、`go vet ./...`、`go test -race ./internal/learning ./internal/recording ./internal/flow ./internal/app`、`go test -race ./ui/hub -run TestDictionaryLearning -count=1` 通过。浅深色、窄窗口截图已检查。`go tool mygo build` 使用本机固定签名成功生成应用与 DMG，`codesign --verify --deep --strict build/darwin-arm64/SayRel.app` 通过；未启动构建应用、替换运行中实例或发布。真实外部应用编辑学习仍待实机验收。
+
+## 2026-11-07：F08 空白备忘录快照修复
+
+用户两次反馈苹果备忘录中将「商店」改为「星河书屋」后没有候选，并出现输入框不可读的结果卡。诊断仅记录状态和字数：焦点存在、ASR final、学习开启，但空白输入框的 AXValue=noValue 导致插入前快照缺失、插入 unknown，学习未启动。直接读取测试便笺确认 AXNumberOfCharacters=0、选区有效；未修改用户的测试正文。
+
+对照 Typeless 原始 InputHelper 的 readNativeInputText，补齐确定为空的输入框快照：仅接受 noValue、零字符和 (0,0) 选区，其他不可读状态仍拒绝。Swift 变更已记入 CHANGES.md。
+
+新增原生回归 `python3 scripts/check_native_flow.py --dictionary-learning`，以自建 Cocoa 编辑框模拟备忘录的空值契约，通过真实 AX、Swift helper、Go 插入服务和学习 Manager 验证；同一探针搭配修复前 helper 报 empty_native_input_snapshot_missing，修复后插入 verified、生成候选、剪贴板恢复及非空不可读保护通过。全量 Go 测试和 go vet 通过，已重新构建本地应用。随后用户明确确认「当前功能正常了测试通过了」，据此将苹果备忘录的 F08 实机验收记为通过；不扩展为全部外部应用和输入法已通过。用户另报词典 hover 文字偏移，作为独立界面问题处理，见词典学习记录。

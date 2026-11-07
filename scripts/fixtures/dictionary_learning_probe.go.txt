@@ -1,0 +1,131 @@
+// Appended to lifecycle.go by check_native_flow.py --dictionary-learning.
+// A Cocoa NSTextView reproduces Notes' AXValue=noValue for an empty field;
+// mygo's synthetic TextArea instead returns an explicit empty string.
+var learningProbeWindow *mygo.Window
+var learningProbeEditor objc.ID
+var learningProbeHideValue bool
+
+func RunNativeProbe() {
+	mygo.App.SetName("SayRel Dictionary Acceptance")
+	mygo.App.SetPath(mygo.PathUserData, os.Getenv("SAYREL_PROBE_DATA"))
+	mygo.App.SetPath(mygo.PathResources, os.Getenv("SAYREL_PROBE_RESOURCES"))
+	mygo.App.WhenReady(func() {
+		learningProbeWindow = mygo.NewWindow(mygo.WindowOptions{
+			Title: "SayRel — empty native editor learning acceptance", Width: 680, Height: 320,
+		})
+		var initFrame func(objc.ID, objc.SEL, struct{ X, Y, Width, Height float64 }) objc.ID
+		purego.RegisterLibFunc(&initFrame, purego.RTLD_DEFAULT, "objc_msgSend")
+		// Notes returns AXError.noValue rather than an empty AXValue. Model
+		// that observed accessibility contract while keeping real Cocoa text,
+		// selection, character count, paste handling and AX IPC.
+		class, err := objc.RegisterClass("SayRelEmptyValueTextView", objc.GetClass("NSTextView"), nil, nil, []objc.MethodDef{{
+			Cmd: objc.RegisterName("accessibilityValue"),
+			Fn: func(self objc.ID, _ objc.SEL) objc.ID {
+				text := self.Send(objc.RegisterName("string"))
+				if learningProbeHideValue || objc.Send[uint64](text, objc.RegisterName("length")) == 0 {
+					return 0
+				}
+				return text
+			},
+		}, {
+			Cmd: objc.RegisterName("accessibilityNumberOfCharacters"),
+			Fn: func(self objc.ID, _ objc.SEL) int64 {
+				return objc.Send[int64](self.Send(objc.RegisterName("string")), objc.RegisterName("length"))
+			},
+		}})
+		if err != nil {
+			log.Fatal(err)
+		}
+		learningProbeEditor = initFrame(objc.ID(class).Send(objc.RegisterName("alloc")),
+			objc.RegisterName("initWithFrame:"), struct{ X, Y, Width, Height float64 }{24, 24, 620, 240})
+		nsWindow := objc.ID(learningProbeWindow.NativeHandle())
+		nsWindow.Send(objc.RegisterName("contentView")).Send(objc.RegisterName("addSubview:"), learningProbeEditor)
+		mygo.App.Focus()
+		learningProbeWindow.Show()
+		learningProbeWindow.Focus()
+		nsWindow.Send(objc.RegisterName("makeFirstResponder:"), learningProbeEditor)
+		go runDictionaryLearningProbe()
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func runDictionaryLearningProbe() {
+	report := map[string]any{"syntheticOnly": true, "native_insertion": "blocked", "dictionary_learning": "blocked"}
+	defer func() {
+		raw, _ := json.MarshalIndent(report, "", "  ")
+		_ = os.WriteFile(os.Getenv("SAYREL_PROBE_REPORT"), raw, 0600)
+		mygo.App.Quit()
+	}()
+	if !native.AccessibilityPermission(false) {
+		report["reason"] = "accessibility_not_granted"
+		return
+	}
+	insert := insertion.New(nativeInsertBackend{})
+	var before *insertion.InputSnapshot
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		before = insert.ReadInputState(100)
+		if before != nil && before.Value == "" && learningProbeWindow.IsFocused() {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if before == nil || before.Value != "" || !learningProbeWindow.IsFocused() {
+		report["reason"] = "empty_native_input_snapshot_missing"
+		report["native_insertion"], report["dictionary_learning"] = "failed", "failed"
+		return
+	}
+	const inserted = "今天下午我准备去商店买一些东西，然后回家整理项目记录。"
+	const edited = "今天下午我准备去星河书屋买一些东西，然后回家整理项目记录。"
+	saved := mygo.Clipboard.ReadText()
+	space := false
+	out := insert.InsertText(inserted, insertion.InsertOptions{AddTrailingSpace: &space,
+		IsCancelled: func() bool { return !learningProbeWindow.IsFocused() }})
+	report["verification"] = out.Verification
+	if !out.OK || out.Verification != insertion.VerificationVerified {
+		report["reason"], report["native_insertion"] = out.Error, "failed"
+		return
+	}
+	report["native_insertion"] = "passed"
+	m := learning.NewManager(learning.Options{
+		Enabled: func() bool { return true }, ReadInput: insert.ReadInputState,
+		KeySource: func(func(learning.KeyEvent)) func() { return func() {} },
+	})
+	defer m.Clear()
+	m.TrackInsertedDictation(learning.TrackInput{RequestID: "empty-native-editor", Before: *before, Inserted: inserted})
+	// Let the unmodified insertion be observed before making the same edit
+	// as the manual Notes acceptance. AX reads and stable-edit polling remain
+	// real; the unused Enter-key subscription above is a no-op.
+	time.Sleep(1100 * time.Millisecond)
+	mygo.RunOnMain(func() {
+		text := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), edited+"\x00")
+		learningProbeEditor.Send(objc.RegisterName("setString:"), text)
+	})
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		items := m.ListSuggestions()
+		if len(items) == 1 && items[0].Word == "星河书屋" {
+			report["dictionary_learning"] = "passed"
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if report["dictionary_learning"] != "passed" {
+		report["dictionary_learning"] = "failed"
+	}
+	m.StopTracking()
+	mygo.RunOnMain(func() { learningProbeHideValue = true })
+	// A missing value in a nonempty editor must still be rejected, even
+	// after the legitimate empty-editor case has been fixed.
+	if insert.ReadInputState(100) == nil {
+		report["unreadable_input_protected"] = "passed"
+	} else {
+		report["unreadable_input_protected"] = "failed"
+	}
+	report["clipboard_restored"] = mygo.Clipboard.ReadText() == saved
+	if report["clipboard_restored"] != true {
+		report["native_insertion"] = "failed"
+	}
+}

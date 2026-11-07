@@ -15,6 +15,8 @@ GOCACHE=/private/tmp/mygo-sayrel-gocache go vet ./...
 
 ```sh
 python3 scripts/check_native_flow.py --build-only
+python3 scripts/check_native_flow.py --dictionary-learning --build-only
+python3 scripts/check_context_flow.py --build-only
 python3 scripts/check_quit.py --build-only
 python3 scripts/check_quit.py --ref HEAD --build-only
 ```
@@ -28,6 +30,8 @@ python3 scripts/check_quit.py --ref HEAD --build-only
 | `python3 scripts/check_quit.py` | 使用隔离数据启动应用窗口，检查隐藏窗口、关闭窗口及退出清理，不加载 Swift helper |
 | `python3 scripts/check_quit.py --check-overlays --check-activation` | 额外检查悬浮窗口边框与 Dock 再次打开主窗口 |
 | `python3 scripts/check_native_flow.py` | 从已有构建复制并签名测试应用，在自建编辑框中插入、替换文字，检查剪贴板恢复；需要辅助功能权限 |
+| `python3 scripts/check_native_flow.py --dictionary-learning` | 在自建 Cocoa 编辑框复现空白备忘录的 `AXValue=noValue`，验证插入校验、真实 AX 编辑追踪生成候选、剪贴板恢复及非空不可读保护；不录音、不请求模型 |
+| `python3 scripts/check_context_flow.py` | 在自建窗口检查 AX 选文、模拟复制与剪贴板恢复及上下文采集；需要辅助功能权限 |
 | `python3 scripts/check_native_hotkeys.py` | 编译并回放 Swift 键盘逻辑，不安装系统 event tap，也不发送真实按键 |
 | `python3 scripts/check_voice_actions.py` | 用隔离的设置和凭据副本请求已配置模型，检查生成文字的动作分流 |
 | `python3 scripts/check_voice_actions.py --web-answers` | 请求已配置模型，用合成网页正文检查答案与引用 |

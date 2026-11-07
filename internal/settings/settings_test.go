@@ -160,3 +160,16 @@ func TestShortcutAccelerators(t *testing.T) {
 		t.Fatalf("empty list must disable the feature: %+v", s.TranslationShortcut)
 	}
 }
+
+// Typeless always collects visible screen text and has no switch; settings
+// saved with the earlier false default are normalized on load.
+func TestSendScreenContextFollowsTypelessDefault(t *testing.T) {
+	if !Defaults().SendScreenContext {
+		t.Fatal("default must collect screen text")
+	}
+	saved := Defaults()
+	saved.SendScreenContext = false
+	if !MergeSettings(&saved).SendScreenContext {
+		t.Fatal("persisted false must migrate to the Typeless default")
+	}
+}

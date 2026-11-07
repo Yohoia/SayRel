@@ -25,12 +25,13 @@ type fakeInsertBackend struct {
 	clipboardErr error
 }
 
-func (f *fakeInsertBackend) InputAvailable() bool                    { return f.available }
-func (f *fakeInsertBackend) InsertText(string) int32                 { return 0 }
-func (f *fakeInsertBackend) InsertRichText(string, string) int32     { return 0 }
-func (f *fakeInsertBackend) DeleteBackward(int32) int32              { return 0 }
-func (f *fakeInsertBackend) SelectedText(int32) (string, error)      { return "", nil }
-func (f *fakeInsertBackend) CurrentInputState(int32) (string, error) { return "", errors.New("none") }
+func (f *fakeInsertBackend) InputAvailable() bool                       { return f.available }
+func (f *fakeInsertBackend) InsertText(string) int32                    { return 0 }
+func (f *fakeInsertBackend) InsertRichText(string, string) int32        { return 0 }
+func (f *fakeInsertBackend) DeleteBackward(int32) int32                 { return 0 }
+func (f *fakeInsertBackend) SelectedText(int32) (string, error)         { return "", nil }
+func (f *fakeInsertBackend) SelectedTextAccessibility() (string, error) { return "", nil }
+func (f *fakeInsertBackend) CurrentInputState(int32) (string, error)    { return "", errors.New("none") }
 func (f *fakeInsertBackend) ClipboardWriteText(text string) error {
 	f.clipboard = append(f.clipboard, text)
 	return f.clipboardErr
@@ -82,10 +83,11 @@ func (v *verifiedBackend) InsertText(text string) int32 {
 	v.inserted = append(v.inserted, text)
 	return 0
 }
-func (v *verifiedBackend) InsertRichText(string, string) int32 { return 0 }
-func (v *verifiedBackend) DeleteBackward(int32) int32          { return 0 }
-func (v *verifiedBackend) SelectedText(int32) (string, error)  { return "", nil }
-func (v *verifiedBackend) ClipboardWriteText(string) error     { return nil }
+func (v *verifiedBackend) InsertRichText(string, string) int32        { return 0 }
+func (v *verifiedBackend) DeleteBackward(int32) int32                 { return 0 }
+func (v *verifiedBackend) SelectedText(int32) (string, error)         { return "", nil }
+func (v *verifiedBackend) SelectedTextAccessibility() (string, error) { return "", nil }
+func (v *verifiedBackend) ClipboardWriteText(string) error            { return nil }
 func (v *verifiedBackend) CurrentInputState(int32) (string, error) {
 	if !v.gaveBefore {
 		v.gaveBefore = true

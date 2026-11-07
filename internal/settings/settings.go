@@ -144,11 +144,12 @@ func Defaults() Settings {
 		DesktopCommandsEnabled: false,
 		CustomInstructions:     "",
 
-		HistoryEnabled:        true,
-		SaveAudio:             true,
-		AudioRetentionDays:    30,
-		HistoryRetentionDays:  0,
-		SendScreenContext:     false,
+		HistoryEnabled:       true,
+		SaveAudio:            true,
+		AudioRetentionDays:   30,
+		HistoryRetentionDays: 0,
+		// Typeless collects visible screen text by default and has no switch.
+		SendScreenContext:     true,
 		SendFocusedAppContext: true,
 		TelemetryEnabled:      false,
 
@@ -193,6 +194,9 @@ func MergeSettings(persisted *Settings) Settings {
 		out.TranslationShortcut.Accelerator = "Fn+LeftShift"
 	}
 	out.AdditionalShortcuts = normalizeAdditionalShortcuts(out.AdditionalShortcuts)
+	// Typeless has no screen-text switch and always collects it. Earlier
+	// builds persisted the old false default without any UI to change it.
+	out.SendScreenContext = true
 
 	targets := out.TranslationTargetLanguages
 	if targets == nil {

@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-only", action="store_true", help="Compile the probe without signing or opening an app")
+    parser.add_argument("--dictionary-learning", action="store_true", help="Check insertion and learning in an empty native NSTextView, like Notes")
     args = parser.parse_args()
     original = ROOT / "build/darwin-arm64/SayRel.app"
     if not args.build_only and not original.is_dir():
@@ -32,12 +33,18 @@ def main():
         data.mkdir()
         lifecycle = ROOT / "internal/app/lifecycle.go"
         source = lifecycle.read_text()
-        source = add_imports(source, ("encoding/json", "os", "time", "log",
-                                     "github.com/egoist/mygo", "github.com/egoist/mygo/ui",
-                                     "github.com/yohoia/mygo-sayrel/native",
-                                     "github.com/yohoia/mygo-sayrel/internal/insertion"))
+        dependencies = ("encoding/json", "os", "time", "log", "github.com/egoist/mygo",
+                        "github.com/yohoia/mygo-sayrel/native",
+                        "github.com/yohoia/mygo-sayrel/internal/insertion")
+        if args.dictionary_learning:
+            dependencies += ("github.com/ebitengine/purego", "github.com/ebitengine/purego/objc",
+                             "github.com/yohoia/mygo-sayrel/internal/learning")
+        else:
+            dependencies += ("github.com/egoist/mygo/ui",)
+        source = add_imports(source, dependencies)
         overlay_source = temp / "lifecycle.go"
-        overlay_source.write_text(source + "\n" + (ROOT / "scripts/fixtures/native_flow_probe.go.txt").read_text())
+        fixture = "dictionary_learning_probe.go.txt" if args.dictionary_learning else "native_flow_probe.go.txt"
+        overlay_source.write_text(source + "\n" + (ROOT / "scripts/fixtures" / fixture).read_text())
         subprocess.run(["gofmt", "-w", str(overlay_source)], check=True)
         entrypoint = temp / "main.go"
         entrypoint.write_text('package main\nimport "github.com/yohoia/mygo-sayrel/internal/app"\n'
@@ -70,7 +77,8 @@ def main():
                 raise SystemExit("BLOCKED: native probe did not report before its deadline")
             result = json.loads(report.read_text())
             print(json.dumps(result, ensure_ascii=False, indent=2))
-            if result.get("native_insertion") != "passed" or result.get("native_replacement") != "passed":
+            expected = ("native_insertion", "dictionary_learning", "unreadable_input_protected") if args.dictionary_learning else ("native_insertion", "native_replacement")
+            if any(result.get(key) != "passed" for key in expected):
                 raise SystemExit(1)
         finally:
             # Only match this exact owned temporary executable; never quit

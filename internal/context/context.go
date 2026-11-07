@@ -13,6 +13,8 @@ import (
 )
 
 // Config mirrors the subset of Settings consumed by captureAudioContext.
+// SendScreenContext gates the visible screen text; Typeless collects it by
+// default (visibleTextParams on the context refresh), so it defaults on.
 type Config struct {
 	SendFocusedAppContext bool
 	SendScreenContext     bool
@@ -21,7 +23,8 @@ type Config struct {
 const (
 	appInfoTimeout     = 2 * time.Second
 	elementInfoTimeout = 2 * time.Second
-	visibleTextTimeout = 4 * time.Second
+	// Typeless visibleTextParams timeout 0x1f4 plus the binding's Xs grace.
+	visibleTextTimeout = visibleTextTimeoutMs*time.Millisecond + 3*time.Second
 )
 
 // focusedAppJSON mirrors the Swift getFocusedAppInfoAsync payload.
@@ -75,12 +78,23 @@ func capture(cfg Config, f fetchers) *providers.ContextSnapshot {
 	if raw, err := f.app(appInfoTimeout); err == nil {
 		var app focusedAppJSON
 		if json.Unmarshal([]byte(raw), &app) == nil {
+			// Typeless collectFocusedAppInfo: domain is Sf(webURL), and the
+			// page URL is kept only when it parses.
+			domain := HostOf(app.WebURL)
+			pageURL := ""
+			if domain != "" {
+				pageURL = app.WebURL
+			}
+			if domain == "" {
+				domain = app.WebDomain
+			}
 			snapshot.FocusedApp = &providers.FocusedApp{
 				AppName:     app.AppName,
 				BundleID:    app.BundleID,
 				WindowTitle: app.WindowTitle,
 				WebTitle:    app.WebTitle,
-				WebDomain:   app.WebDomain,
+				WebDomain:   domain,
+				WebURL:      pageURL,
 			}
 		}
 	}
@@ -93,20 +107,35 @@ func capture(cfg Config, f fetchers) *providers.ContextSnapshot {
 			if !secure {
 				input.IsEditable = el.IsEditable
 				input.ValuePreview = el.ValuePreview
-				input.SelectedText = el.SelectedText
+				// collectFocusedInputInfo: Vo(selectedText, maxSelectedTextTokens).
+				input.SelectedText = TruncateMiddle(el.SelectedText, SelectedTextMaxTokens)
 			}
 			snapshot.FocusedInput = input
 		}
 	}
 
-	if cfg.SendScreenContext && (snapshot.FocusedInput == nil || !snapshot.FocusedInput.IsSecure) {
+	blocked := false
+	if snapshot.FocusedApp != nil {
+		blocked = TextCaptureBlocked(snapshot.FocusedApp.BundleID, snapshot.FocusedApp.WebURL)
+	}
+	if cfg.SendScreenContext && !blocked && (snapshot.FocusedInput == nil || !snapshot.FocusedInput.IsSecure) {
 		if raw, err := f.visible(visibleTextTimeout); err == nil {
 			var vt visibleTextJSON
 			if json.Unmarshal([]byte(raw), &vt) == nil {
-				snapshot.VisibleText = vt.VisibleText
+				snapshot.VisibleText = limitVisibleText(vt.VisibleText)
 			}
 		}
 	}
 
 	return snapshot
+}
+
+// limitVisibleText applies getFocusedVisibleTextAsync(0x2710): the native
+// side returns at most 10000 units and the binding appends "..." when the
+// text reaches the limit.
+func limitVisibleText(s string) string {
+	if utf16Len(s) < VisibleTextMaxUnits {
+		return s
+	}
+	return utf16Slice(s, 0, VisibleTextMaxUnits) + "..."
 }

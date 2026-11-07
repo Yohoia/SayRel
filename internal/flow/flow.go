@@ -126,7 +126,7 @@ func DefaultConfig(qwenAPIKey, deepseekAPIKey string) Config {
 		AutoPunctuation:       true,
 		AddTrailingSpace:      true,
 		SendFocusedAppContext: true,
-		SendScreenContext:     false,
+		SendScreenContext:     true,
 		HistoryEnabled:        true,
 		SaveAudio:             true,
 		DictionaryLearning:    false,
@@ -183,7 +183,9 @@ type Controller struct {
 	audio          AudioSink
 	learning       Learning
 	captureContext func(Config) *providers.ContextSnapshot
-	seq            uint64
+	// readSelection replaces the native getSelectedText fallback in tests.
+	readSelection func(disableSimulateCopy bool) string
+	seq           uint64
 }
 
 // New returns a Controller bound to config and the insertion service.
@@ -206,6 +208,13 @@ func NewWithAudio(config Config, insert *insertion.Service, audioSink AudioSink,
 // SetLearning binds the dictionary-learning manager. It is optional; without
 // it Process never captures snapshots or tracks edits.
 func (c *Controller) SetLearning(l Learning) { c.learning = l }
+
+// StopLearningTracking mirrors recordingMachine.ts's start/cancel cleanup.
+func (c *Controller) StopLearningTracking() {
+	if tracker, ok := c.learning.(interface{ StopTracking() }); ok {
+		tracker.StopTracking()
+	}
+}
 
 func (c *Controller) NewID() string {
 	var b [16]byte

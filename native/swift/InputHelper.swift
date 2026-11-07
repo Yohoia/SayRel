@@ -114,6 +114,13 @@ public func getSelectedText(_ timeoutMs: Int32) -> UnsafeMutablePointer<CChar>? 
     return cString(selectedTextViaCopy(timeoutMs: timeoutMs))
 }
 
+/// Typeless getSelectedText({ disableSimulateCopy: true }): the
+/// accessibility selection only, never a synthetic Cmd+C.
+@_cdecl("getSelectedTextAccessibility")
+public func getSelectedTextAccessibility() -> UnsafeMutablePointer<CChar>? {
+    return cString(selectedTextViaAccessibility() ?? "")
+}
+
 /// Snapshot of the caret surroundings, used to decide whether a trailing space
 /// or capitalisation is needed.
 private var trackedInputElement: AXUIElement?
@@ -158,9 +165,22 @@ public func getCurrentInputState(_ timeoutMs: Int32) -> UnsafeMutablePointer<CCh
             AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &selectionSettable)
             payload["isEditable"] = valueSettable.boolValue || selectionSettable.boolValue
             var value: CFTypeRef?
-            if AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success,
+            let valueStatus = AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value)
+            if valueStatus == .success,
                let text = value as? String, text.utf16.count <= 12000 {
                 payload["value"] = text
+            } else if valueStatus == .noValue,
+                      payload["caretLocation"] as? Int == 0,
+                      payload["selectionLength"] as? Int == 0 {
+                // Notes exposes AXValue=noValue for a genuinely empty editor.
+                // Typeless readNativeInputText also treats an absent value as
+                // empty with a valid selection. Confirm zero characters here
+                // so an unreadable nonempty field never becomes an empty one.
+                var count: CFTypeRef?
+                if AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &count) == .success,
+                   let number = count as? NSNumber, number.intValue == 0 {
+                    payload["value"] = ""
+                }
             }
             var marked: CFTypeRef?
             var markedRange = CFRange()

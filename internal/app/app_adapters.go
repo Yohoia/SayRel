@@ -25,6 +25,9 @@ func (nativeInsertBackend) DeleteBackward(count int32) int32 { return native.Del
 func (nativeInsertBackend) SelectedText(timeoutMs int32) (string, error) {
 	return native.SelectedText(timeoutMs)
 }
+func (nativeInsertBackend) SelectedTextAccessibility() (string, error) {
+	return native.SelectedTextAccessibility()
+}
 
 func (nativeInsertBackend) CurrentInputState(timeoutMs int32) (string, error) {
 	return native.CurrentInputState(timeoutMs)

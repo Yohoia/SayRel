@@ -385,6 +385,15 @@ func (m *Machine) SwitchMode(mode Mode) {
 	}
 	m.session.Mode = mode
 	m.state.Context.Mode = mode
+	// A chord upgrade reaches Typeless's START_AUDIO with the new mode, so
+	// Ask anything still gets its selected-text fallback.
+	if m.session.Practice == nil {
+		if h, ok := m.handler.(interface {
+			PrepareSessionMode(context.Context, any, Mode)
+		}); ok {
+			h.PrepareSessionMode(m.session.ctx, m.session.CapturedContext, mode)
+		}
+	}
 }
 
 // SetHandsFree mirrors the toggle shortcut's release action. It does not
@@ -421,6 +430,7 @@ func (m *Machine) SetDisabled(v bool) {
 	m.mu.Lock()
 	m.disabled = v
 	if v {
+		m.stopLearningTracking()
 		m.releaseSessionLocked()
 		m.retryInput, m.refinementRetry = nil, nil
 		m.state = idleState(m.state.Context.Mode)
@@ -506,6 +516,7 @@ func (m *Machine) start(mode Mode, handsFree bool) string {
 		}}
 		return ""
 	}
+	m.stopLearningTracking()
 	session, err := m.newSession(requested)
 	if err != nil {
 		m.setInitializationError(requested, err, false)
@@ -514,6 +525,10 @@ func (m *Machine) start(mode Mode, handsFree bool) string {
 	m.refinementRetry = nil
 	if session.Practice == nil {
 		if h, ok := m.handler.(interface {
+			BeginSessionContextForMode(context.Context, any, Mode) any
+		}); ok {
+			session.CapturedContext = h.BeginSessionContextForMode(session.ctx, session.Config, requested)
+		} else if h, ok := m.handler.(interface {
 			BeginSessionContext(context.Context, any) any
 		}); ok {
 			session.CapturedContext = h.BeginSessionContext(session.ctx, session.Config)
@@ -1032,10 +1047,17 @@ func (m *Machine) Cancel() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	mode := m.state.Context.Mode
+	m.stopLearningTracking()
 	m.releaseSessionLocked()
 	m.retryInput = nil
 	m.refinementRetry = nil
 	m.state = idleState(mode)
+}
+
+func (m *Machine) stopLearningTracking() {
+	if h, ok := m.handler.(interface{ StopLearningTracking() }); ok {
+		h.StopLearningTracking()
+	}
 }
 
 // fail mirrors the original fail(): release the session and enter error with

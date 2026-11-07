@@ -10,6 +10,7 @@ var (
 	inputInsertRichText  func(html string, text string) int32
 	inputDeleteBackward  func(count int32) int32
 	inputGetSelectedText func(timeoutMs int32) *byte
+	inputGetSelectedAX   func() *byte
 	inputGetInputState   func(timeoutMs int32) *byte
 )
 
@@ -28,6 +29,7 @@ func loadInput() error {
 			{"insertRichText", &inputInsertRichText},
 			{"deleteBackward", &inputDeleteBackward},
 			{"getSelectedText", &inputGetSelectedText},
+			{"getSelectedTextAccessibility", &inputGetSelectedAX},
 			{"getCurrentInputState", &inputGetInputState},
 		} {
 			if err := l.sym(bind.fn, bind.name); err != nil {
@@ -75,6 +77,15 @@ func SelectedText(timeoutMs int32) (string, error) {
 		return "", err
 	}
 	return copyCString(inputGetSelectedText(timeoutMs)), nil
+}
+
+// SelectedTextAccessibility reads only the accessibility selection, without
+// the synthetic copy fallback.
+func SelectedTextAccessibility() (string, error) {
+	if err := loadInput(); err != nil {
+		return "", err
+	}
+	return copyCString(inputGetSelectedAX()), nil
 }
 
 // CurrentInputState returns a JSON snapshot of the caret surroundings.

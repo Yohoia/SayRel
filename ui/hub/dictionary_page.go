@@ -77,30 +77,33 @@ func (a *App) dictionaryPage(c *ui.Context, p palette) {
 			}
 			visible = append(visible, word)
 		}
-		if len(visible) == 0 {
-			ui.Column(c).Grow(1).Padding(96, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-				if a.dictionaryQuery == "" {
-					hubText(c, "还没有词汇").FontSize(20).FixedLineHeight(24).FontWeight(700).TextColor(p.textPrimary)
-				}
-				text := "SayRel会记住您独特的名称和词汇，这些都是通过您的编辑自动学习或您手动添加的。"
-				if a.dictionaryTab == 1 {
-					text = "SayRel会自动学习您独特的名称和词汇，并将其添加到您的个人词典中。"
-				}
-				if a.dictionaryTab == 2 {
-					text = "您可以手动将独特的名称和词汇添加到您的个人词典中。"
-				}
-				if a.dictionaryQuery != "" {
-					text = "未找到与搜索匹配的词汇。"
-				}
-				hubText(c, text).MaxWidth(470).FontSize(14).FixedLineHeight(16).TextColor(p.textTertiary).TextAlign(ui.Center).Wrap()
-			})
-			return
-		}
 		scroll(c.Key("dictionary-list")).Grow(1).Children(func() {
-			ui.Grid(c).Columns(3).GapX(6).GapY(12).Children(func() {
-				for _, word := range visible {
-					a.dictionaryWord(c, p, word)
+			ui.Column(c).Gap(16).Children(func() {
+				a.dictionaryLearningPanel(c, p)
+				if len(visible) == 0 {
+					ui.Column(c).Grow(1).Padding(96, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+						if a.dictionaryQuery == "" {
+							hubText(c, "还没有词汇").FontSize(20).FixedLineHeight(24).FontWeight(700).TextColor(p.textPrimary)
+						}
+						text := "SayRel会记住您从编辑建议中确认或手动添加的名称和术语。"
+						if a.dictionaryTab == 1 {
+							text = "SayRel会从您的编辑中建议名称和术语。确认建议后即可添加到个人词典。"
+						}
+						if a.dictionaryTab == 2 {
+							text = "您可以手动将独特的名称和词汇添加到您的个人词典中。"
+						}
+						if a.dictionaryQuery != "" {
+							text = "未找到与搜索匹配的词汇。"
+						}
+						hubText(c, text).MaxWidth(470).FontSize(14).FixedLineHeight(16).TextColor(p.textTertiary).TextAlign(ui.Center).Wrap()
+					})
+					return
 				}
+				ui.Grid(c).Columns(3).GapX(6).GapY(12).Children(func() {
+					for _, word := range visible {
+						a.dictionaryWord(c, p, word)
+					}
+				})
 			})
 		})
 	})
@@ -108,8 +111,9 @@ func (a *App) dictionaryPage(c *ui.Context, p palette) {
 
 func (a *App) dictionaryWord(c *ui.Context, p palette, word history.DictionaryEntry) {
 	selected := a.selectedWords[word.ID]
-	cell := ui.Row(c.Key("word-" + word.ID)).Padding(8).Gap(4).MinHeight(36).Radius(10)
+	cell := ui.Row(c.Key("word-" + word.ID)).Padding(8).Gap(4).MinHeight(36).Radius(10).AlignItems(ui.Center)
 	hover := cell.Hovered()
+	showActions := hover || len(a.selectedWords) > 0
 	if selected {
 		cell.Background(p.fillSelected)
 	} else if hover {
@@ -121,8 +125,21 @@ func (a *App) dictionaryWord(c *ui.Context, p palette, word history.DictionaryEn
 			icon, color, tip = "sparkle", ui.Hex("#00A37C"), "自动添加"
 		}
 		ui.Icon(c, referenceIcons[icon]).Size(12, 12).TextColor(color).Tooltip(localized(c, tip))
-		hubText(c, word.Word).Grow(1).Basis(0).FontSize(14).FixedLineHeight(16).TextColor(p.textPrimary).MaxLines(1).Tooltip(localized(c, word.Word))
-		if hover || len(a.selectedWords) > 0 {
+		var actionSpace float32
+		if showActions {
+			actionSpace = 68
+			if len(a.selectedWords) > 0 {
+				actionSpace = 36
+			}
+		}
+		hubText(c, word.Word).Grow(1).Basis(0).Padding(0, actionSpace, 0, 0).FontSize(14).FixedLineHeight(16).TextColor(p.textPrimary).MaxLines(1).Tooltip(localized(c, word.Word))
+		// Typeless RM1 positions the 32px actions outside the flex flow.
+		// In-flow controls grow this 36px row on hover and shift the grid.
+		actions := ui.Row(c.Key("word-actions-"+word.ID)).Absolute().Right(1).TopPercent(50).Translate(0, -16).Height(32).Padding(0, 0, 0, 4).AlignItems(ui.Center)
+		if !showActions {
+			actions.Invisible()
+		}
+		actions.Children(func() {
 			if len(a.selectedWords) == 0 {
 				compactIcon(c, p, "word-more-"+word.ID, "编辑和删除 "+word.Word, "more").Menu(func(m *ui.Menu) {
 					if m.Item(localized(c, "编辑")).Chosen() {
@@ -142,7 +159,7 @@ func (a *App) dictionaryWord(c *ui.Context, p palette, word history.DictionaryEn
 					}
 				})
 			}
-			if ui.CheckboxBase(c.Key("select-word-"+word.ID), &selected).Size(24, 24).Label("选择 " + word.Word).Children(func() {
+			if ui.CheckboxBase(c.Key("select-word-"+word.ID), &selected).Size(32, 32).Center().Label("选择 " + word.Word).Children(func() {
 				box := ui.Box(c).Size(14, 14).Radius(3).Border(1, p.textTertiary).Center()
 				if selected {
 					box.Background(p.textPrimary)
@@ -158,7 +175,7 @@ func (a *App) dictionaryWord(c *ui.Context, p palette, word history.DictionaryEn
 					delete(a.selectedWords, word.ID)
 				}
 			}
-		}
+		})
 	})
 }
 

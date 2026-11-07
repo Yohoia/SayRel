@@ -182,19 +182,22 @@ func (m *Manager) TrackInsertedDictation(input TrackInput) {
 	})
 
 	complete := func(edited string) bool {
+		if ctx.Err() != nil || !m.enabled() {
+			return true
+		}
 		m.markProcessed(input.RequestID)
+		m.complete(ctx, input, edited)
 		cancel()
-		m.complete(input, edited)
 		return true
 	}
 
 	check := func(send bool) bool {
-		if !m.enabled() || m.now().Sub(startedAt) > 15*time.Second {
+		if ctx.Err() != nil || !m.enabled() || m.now().Sub(startedAt) > 15*time.Second {
 			cancel()
 			return true
 		}
 		snapshot := m.readInput(100)
-		if snapshot == nil || snapshot.TargetID != input.Before.TargetID {
+		if ctx.Err() != nil || snapshot == nil || snapshot.TargetID != input.Before.TargetID {
 			cancel()
 			return true
 		}
@@ -254,8 +257,7 @@ func (m *Manager) TrackInsertedDictation(input TrackInput) {
 	go run()
 }
 
-func (m *Manager) complete(input TrackInput, edited string) {
-	ctx := context.Background()
+func (m *Manager) complete(ctx context.Context, input TrackInput, edited string) {
 	existing := map[string]struct{}{}
 	if m.dictionary != nil {
 		if entries, err := m.dictionary.ListDictionary(ctx); err == nil {
@@ -266,6 +268,10 @@ func (m *Manager) complete(input TrackInput, edited string) {
 	}
 
 	m.mu.Lock()
+	if ctx.Err() != nil || !m.enabled() {
+		m.mu.Unlock()
+		return
+	}
 	for _, s := range m.suggestions {
 		existing[strings.ToLower(s.Word)] = struct{}{}
 	}
@@ -281,13 +287,20 @@ func (m *Manager) complete(input TrackInput, edited string) {
 	}
 	m.mu.Unlock()
 
-	if input.HistoryID != nil && m.historyEnabled() && m.history != nil {
+	if ctx.Err() == nil && input.HistoryID != nil && m.historyEnabled() && m.history != nil {
 		if row, err := m.history.Get(ctx, *input.HistoryID); err == nil && row != nil && len(row.ModeMeta) > 0 {
 			var meta map[string]any
 			if json.Unmarshal(row.ModeMeta, &meta) == nil {
 				meta["finalEditedText"] = edited
 				if raw, err := json.Marshal(meta); err == nil {
-					_ = m.history.Upsert(ctx, history.UpsertInput{ID: *input.HistoryID, ModeMeta: raw})
+					in := history.UpsertInput{ID: *input.HistoryID, ModeMeta: raw}
+					if writer, ok := m.history.(interface {
+						UpdateExisting(context.Context, history.UpsertInput) error
+					}); ok {
+						_ = writer.UpdateExisting(ctx, in)
+					} else {
+						_ = m.history.Upsert(ctx, in)
+					}
 				}
 			}
 		}
@@ -392,12 +405,16 @@ func (m *Manager) UndoLearnedWord(id string) error {
 		return errors.New("The undo window has expired")
 	}
 	if m.dictionary != nil {
-		if entries, err := m.dictionary.ListDictionary(context.Background()); err == nil {
-			for _, e := range entries {
-				if e.ID == id && e.Source == "auto" && e.Word == pending.word {
-					_ = m.dictionary.RemoveDictionary(context.Background(), id)
-					break
+		entries, err := m.dictionary.ListDictionary(context.Background())
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if e.ID == id && e.Source == "auto" && e.Word == pending.word {
+				if err := m.dictionary.RemoveDictionary(context.Background(), id); err != nil {
+					return err
 				}
+				break
 			}
 		}
 	}

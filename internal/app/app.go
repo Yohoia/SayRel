@@ -176,6 +176,7 @@ func initializeApplication(icons Icons) {
 	hubApp.SetVersion(mygo.App.Version())
 	hubApp.SetOnCheckUpdates(func() { updater.CheckForUpdates() })
 	var floatUI *floatingUI
+	var wordLearning *learning.Manager
 	hubApp.SetOnChange(func(v hub.SettingsView) error {
 		next := settingsStore.Get()
 		next.AppearancePreference = settings.ColorMode(v.Appearance)
@@ -227,6 +228,10 @@ func initializeApplication(icons Icons) {
 			}
 		}
 		cfg = next
+		if wordLearning != nil && !next.DictionaryLearning {
+			wordLearning.Clear()
+		}
+		hubApp.RefreshDictionaryLearning()
 		if floatUI != nil {
 			floatUI.setLiveTranscript(next.ShowLiveTranscript)
 		}
@@ -340,7 +345,7 @@ func initializeApplication(icons Icons) {
 			dict = historyStore
 			hist = historyStore
 		}
-		handler.SetLearning(learning.NewManager(learning.Options{
+		wordLearning = learning.NewManager(learning.Options{
 			Enabled:        func() bool { return settingsStore.Get().DictionaryLearning },
 			HistoryEnabled: func() bool { return settingsStore.Get().HistoryEnabled },
 			ReadInput:      insert.ReadInputState,
@@ -351,7 +356,16 @@ func initializeApplication(icons Icons) {
 			},
 			Dictionary: dict,
 			History:    hist,
-		}))
+			OnChanged: func() {
+				mygo.RunOnMain(func() {
+					if !appQuitting.Load() {
+						hubApp.RefreshDictionaryLearning()
+					}
+				})
+			},
+		})
+		handler.SetLearning(wordLearning)
+		hubApp.SetDictionaryLearning(wordLearning)
 	}
 	var controller *recordingController
 	machine := recording.New(handler, recording.Options{OnTimeout: func() {
@@ -472,6 +486,9 @@ func initializeApplication(icons Icons) {
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		hubApp.SuspendGuide()
 		controller.cancel()
+		if wordLearning != nil {
+			wordLearning.Clear()
+		}
 		hubApp.StopHistoryPlayback()
 	})
 	controller.configureFloating = func(mode recording.Mode) {

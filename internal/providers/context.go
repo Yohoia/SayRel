@@ -7,6 +7,8 @@ type FocusedApp struct {
 	WindowTitle string
 	WebTitle    string
 	WebDomain   string
+	// WebURL is Typeless browser_context.page_url (SayRel focusedApp.webUrl).
+	WebURL string `json:",omitempty"`
 }
 
 // FocusedInput mirrors the focusedInput fields used by referenceContext.
@@ -41,6 +43,8 @@ func referenceContext(ctx *ContextSnapshot) map[string]string {
 		fields["window"] = ctx.FocusedApp.WindowTitle
 		fields["web_title"] = ctx.FocusedApp.WebTitle
 		fields["web_domain"] = ctx.FocusedApp.WebDomain
+		// Typeless sends browser_context.page_url with the page title/domain.
+		fields["web_url"] = ctx.FocusedApp.WebURL
 	}
 	if ctx.FocusedInput != nil {
 		fields["input_role"] = ctx.FocusedInput.Role

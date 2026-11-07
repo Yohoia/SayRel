@@ -73,3 +73,28 @@ the upstream files here for easy diffing.
   otherwise 0). The floating alert uses it to choose between the
   "Microphone unavailable" and "Microphone permission required" variants.
   `audioPermissionStatus` is unchanged.
+
+## 2026-11-06 — accessibility-only selection
+
+- `InputHelper.swift`: new `getSelectedTextAccessibility` returns the AX
+  selection without the synthetic Cmd+C fallback. It ports Typeless
+  `getSelectedText({ disableSimulateCopy: true })`, used for Finder so a
+  copy never targets files. `getSelectedText` is unchanged.
+
+## 2026-11-07 — empty Notes input snapshots
+
+- `InputHelper.swift`: Notes returns `AXError.noValue` for `AXValue` in a
+  blank editor, while exposing zero characters and a valid zero-length
+  selection. Preserve that confirmed empty value as `""` so insertion can be
+  verified and dictionary learning can capture its pre-insertion snapshot.
+  Unsupported/failed reads, nonempty fields and invalid ranges remain
+  unreadable; secure-input, IME and 12000 UTF-16 limits are unchanged.
+- Typeless reference: `readNativeInputText` in its original InputHelper
+  (`0x5174`; arm64 `0x5334–0x5350` defaults an absent/non-string AXValue to
+  empty, then validates the selection). SayRel's readable helper only accepts
+  an explicit String, which omitted this blank-editor case. The port requires
+  an explicit zero character count instead of masking other read failures.
+- Regression: `python3 scripts/check_native_flow.py --dictionary-learning`
+  uses an owned Cocoa NSTextView exposing Notes' empty-value contract, then
+  exercises real native insertion, AX verification and edit-to-candidate
+  tracking without recording or model requests.

@@ -1,0 +1,147 @@
+// Appended to an overlay of internal/app/lifecycle.go by check_context_flow.py.
+// The real application is unchanged; this window owns the only selection and
+// the clipboard is restored to the user's value after every step.
+var ctxProbeValue = ""
+var ctxProbeWindow *mygo.Window
+var ctxProbeFocus = true
+var ctxProbeSelection *[2]int
+
+func RunContextProbe() {
+	mygo.App.SetName("SayRel Context Acceptance")
+	mygo.App.SetPath(mygo.PathUserData, os.Getenv("SAYREL_PROBE_DATA"))
+	mygo.App.SetPath(mygo.PathResources, os.Getenv("SAYREL_PROBE_RESOURCES"))
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { appQuitting.Store(true) })
+	mygo.App.WhenReady(func() {
+		ctxProbeWindow = mygo.NewWindow(mygo.WindowOptions{
+			Title: "SayRel — synthetic context acceptance", Width: 680, Height: 320,
+			Content: ui.View(func(c *ui.Context) {
+				ui.Column(c).Fill().Padding(24).Gap(16).Children(func() {
+					ui.Text(c, "Synthetic context target").FontSize(22)
+					ui.Text(c, "Visible probe text: generated acceptance content only.").FontSize(14)
+					field := ui.TextArea(c, &ctxProbeValue).FillWidth().Grow(1).Label("Synthetic context input")
+					if ctxProbeFocus {
+						field.Focus()
+						ctxProbeFocus = false
+					}
+					if ctxProbeSelection != nil {
+						field.SetTextSelection(ctxProbeSelection[0], ctxProbeSelection[1])
+						ctxProbeSelection = nil
+					}
+				})
+			}),
+		})
+		ctxProbeWindow.Show()
+		ctxProbeWindow.Focus()
+		go runContextProbe()
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func ctxProbeSet(value string, start, end int) {
+	mygo.RunOnMain(func() {
+		ctxProbeValue = value
+		ctxProbeSelection = &[2]int{start, end}
+		ctxProbeWindow.Invalidate()
+	})
+}
+
+func runContextProbe() {
+	report := map[string]any{"syntheticOnly": true, "result": "blocked"}
+	defer func() {
+		raw, _ := json.MarshalIndent(report, "", "  ")
+		_ = os.WriteFile(os.Getenv("SAYREL_PROBE_REPORT"), raw, 0600)
+		mygo.App.Quit()
+	}()
+	if !native.AccessibilityPermission(false) {
+		report["reason"] = "accessibility_not_granted"
+		return
+	}
+	insert := insertion.New(nativeInsertBackend{})
+	saved := mygo.Clipboard.ReadText()
+	defer func() {
+		if mygo.Clipboard.ReadText() != saved {
+			mygo.Clipboard.WriteText(saved)
+		}
+	}()
+
+	// 1. A selection in the owned field: AX read and AX-only read.
+	const prefix, selected, suffix = "Before ", "选中的合成文字 selected", " after"
+	ctxProbeSet(prefix+selected+suffix, len([]rune(prefix)), len([]rune(prefix+selected)))
+	deadline := time.Now().Add(5 * time.Second)
+	var state *insertion.InputSnapshot
+	for time.Now().Before(deadline) {
+		if ctxProbeWindow.IsFocused() {
+			state = insert.ReadInputState(80)
+			if state != nil && state.Value == prefix+selected+suffix && state.SelectionLength == len([]rune(selected)) {
+				break
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	report["input_state_selection_length"] = -1
+	if state != nil {
+		report["input_state_selection_length"] = state.SelectionLength
+	}
+	if state == nil || state.SelectionLength != len([]rune(selected)) {
+		report["reason"] = "owned_selection_not_set"
+		return
+	}
+	ax := ""
+	if text := insert.ReadAccessibilitySelection(); text != nil {
+		ax = *text
+	}
+	report["ax_selection"] = ax == selected
+	report["ax_selection_raw_len"] = len(ax)
+	full := insert.ReadSelectedText(400)
+	report["get_selected_text"] = full != nil && *full == selected
+	report["clipboard_after_ax"] = mygo.Clipboard.ReadText() == saved
+
+	// 2. Capture through the production path: app info, input, visible text.
+	snap := appcontext.Capture(appcontext.Config{SendFocusedAppContext: true, SendScreenContext: true})
+	if snap.FocusedApp != nil {
+		report["focused_app"] = snap.FocusedApp.AppName
+		report["focused_bundle"] = snap.FocusedApp.BundleID
+	}
+	report["capture_selected_text"] = snap.FocusedInput != nil && snap.FocusedInput.SelectedText == selected
+	report["visible_text_captured"] = strings.Contains(snap.VisibleText, "Visible probe text")
+	report["visible_text_units"] = len(snap.VisibleText)
+
+	// 3. Simulated-copy fallback: no selection, so AX is empty and the copy
+	// path must leave the user's clipboard untouched.
+	ctxProbeSet("No selection here", 3, 3)
+	time.Sleep(300 * time.Millisecond)
+	empty := insert.ReadAccessibilitySelection()
+	report["ax_empty_without_selection"] = empty == nil
+	copied := insert.ReadSelectedText(400)
+	report["copy_fallback_empty_without_selection"] = copied == nil
+	time.Sleep(200 * time.Millisecond)
+	report["clipboard_after_copy_fallback"] = mygo.Clipboard.ReadText() == saved
+
+	// 4. The copy fallback with a selection still returns it and restores
+	// the clipboard (Typeless getSelectedTextBySimulateCopyAsync).
+	ctxProbeSet(prefix+selected+suffix, len([]rune(prefix)), len([]rune(prefix+selected)))
+	time.Sleep(300 * time.Millisecond)
+	viaCopy, _ := native.SelectedText(400)
+	report["copy_path_returns_selection"] = viaCopy == selected
+	time.Sleep(200 * time.Millisecond)
+	report["clipboard_after_copy_with_selection"] = mygo.Clipboard.ReadText() == saved
+
+	// ax_selection / capture_selected_text are diagnostics: a target that does
+	// not expose AXSelectedText is exactly what the getSelectedText copy
+	// fallback exists for, and must still yield the selection.
+	pass := true
+	for _, key := range []string{"get_selected_text", "clipboard_after_ax", "visible_text_captured",
+		"ax_empty_without_selection", "copy_fallback_empty_without_selection", "clipboard_after_copy_fallback",
+		"copy_path_returns_selection", "clipboard_after_copy_with_selection"} {
+		if report[key] != true {
+			pass = false
+		}
+	}
+	if pass {
+		report["result"] = "passed"
+	} else {
+		report["result"] = "failed"
+	}
+}

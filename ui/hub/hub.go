@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yohoia/mygo-sayrel/internal/history"
+	"github.com/yohoia/mygo-sayrel/internal/learning"
 	"github.com/yohoia/mygo-sayrel/internal/providers"
 	"github.com/yohoia/mygo-sayrel/internal/websearch"
 )
@@ -140,6 +141,9 @@ type App struct {
 	wordDraft               string
 	wordEditingID           string
 	wordError               string
+	dictionaryLearning      DictionaryLearning
+	wordSuggestions         []learning.Suggestion
+	learnedUndo             *learnedWordUndo
 	onPickDictionaryCSV     func() (string, []byte, error)
 	importPicking           bool
 	importResults           chan dictionaryImportResult

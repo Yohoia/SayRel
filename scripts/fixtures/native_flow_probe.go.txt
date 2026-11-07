@@ -29,6 +29,7 @@ func RunNativeProbe() {
 				})
 			}),
 		})
+		mygo.App.Focus()
 		probeWindow.Show()
 		probeWindow.Focus()
 		go runNativeProbe()

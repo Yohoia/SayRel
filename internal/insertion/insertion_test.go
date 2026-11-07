@@ -26,9 +26,10 @@ func (f *fakeBackend) InsertText(text string) int32 {
 	return code
 }
 
-func (f *fakeBackend) InsertRichText(html, text string) int32 { return 0 }
-func (f *fakeBackend) DeleteBackward(count int32) int32       { return 0 }
-func (f *fakeBackend) SelectedText(int32) (string, error)     { return "", nil }
+func (f *fakeBackend) InsertRichText(html, text string) int32     { return 0 }
+func (f *fakeBackend) DeleteBackward(count int32) int32           { return 0 }
+func (f *fakeBackend) SelectedText(int32) (string, error)         { return "", nil }
+func (f *fakeBackend) SelectedTextAccessibility() (string, error) { return "", nil }
 
 func (f *fakeBackend) CurrentInputState(int32) (string, error) {
 	if len(f.states) == 0 {

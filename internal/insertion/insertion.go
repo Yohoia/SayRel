@@ -57,6 +57,7 @@ type Backend interface {
 	InsertRichText(html, text string) int32
 	DeleteBackward(count int32) int32
 	SelectedText(timeoutMs int32) (string, error)
+	SelectedTextAccessibility() (string, error)
 	CurrentInputState(timeoutMs int32) (string, error)
 	ClipboardWriteText(text string) error
 }
@@ -196,6 +197,19 @@ func (s *Service) ReadSelectedText(timeoutMs int32) *string {
 		return nil
 	}
 	text, err := s.Backend.SelectedText(timeoutMs)
+	if err != nil || text == "" {
+		return nil
+	}
+	return &text
+}
+
+// ReadAccessibilitySelection is ReadSelectedText without the simulated copy
+// (Typeless disableSimulateCopy).
+func (s *Service) ReadAccessibilitySelection() *string {
+	if !s.Backend.InputAvailable() {
+		return nil
+	}
+	text, err := s.Backend.SelectedTextAccessibility()
 	if err != nil || text == "" {
 		return nil
 	}

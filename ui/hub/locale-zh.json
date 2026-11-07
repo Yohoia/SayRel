@@ -115,5 +115,6 @@
   "Web search failed (HTTP %d). Check the Tavily key and quota.": "Web search failed (HTTP %d). Check the Tavily key and quota.",
   "请先配置检索服务商的 API Key。": "请先配置检索服务商的 API Key。",
   "有多个可用检索服务，请先选择默认服务。": "有多个可用检索服务，请先选择默认服务。",
-  "Please check if your microphone is muted or try a different microphone.": "请检查您的麦克风是否静音或尝试其他麦克风。"
+  "Please check if your microphone is muted or try a different microphone.": "请检查您的麦克风是否静音或尝试其他麦克风。",
+  "The undo window has expired": "撤销时间已过"
 }
