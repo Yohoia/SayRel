@@ -23,6 +23,11 @@
 以下资料保留研究背景，当前不按其新增学习策略或手动写作偏好。实时字幕和服务商功能属于用户明确保留的扩展。
 
 - [当前自动学习策略与参考产品核查](reference-auto-learning-research.md)：本地词汇学习规则、限制，以及 Typeless、Wispr Flow、闪电说和 OpenTypeless 的源码证据。
+- [自动词典学习技术方案](auto-dictionary-solution-research.md)：Typeless 官方描述与客户端证据、中文候选提取、语义审查、用户确认及后续识别验证建议；仅为调研，尚未实施。
+- [同类产品自动词典学习实现调研](auto-added-products-implementation-research.md)：VoiceInk、TypeWhisper、SaidDone 等产品的官方文档、固定提交源码与证据边界；外部机制仅供讨论，不能直接作为项目修改依据。
+- [中文自动词典学习项目设计](chinese-dictionary-project-design.md)：结合当前 Go/Swift、学习 Manager、服务商和词典 UI 的适配建议；讨论稿，未实施。
+- [Talk 自动热词学习源码深读](talk-auto-learning-source-review.md)：固定提交核查中文 LLM 提取、编辑捕获、直接入库及后续应用，说明 SayRel 可借鉴部分与可靠性缺口；附[独立交叉核对](talk-auto-learning-crosscheck.md)，仅研究。
+- [LiquidType 编辑学习与中文边界](liquidtype-auto-learning-source-review.md)：核查锚点/光标追踪、目标词与字符差异校验、撤销抑制，实跑纯函数检查未合并中文补词 PR；另附 [Jev 快速通道专项](liquidtype-jev-source-review.md)。仅研究，未接入产品。
 - [F09 表达偏好学习调研](f09-preference-learning-research.md)
 - [F09 四款产品源码对照](f09-four-app-source-research.md)
 - [F09 方案](f09-implementation-spec.md)
