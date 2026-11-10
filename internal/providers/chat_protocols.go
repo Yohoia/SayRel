@@ -100,7 +100,7 @@ func protocolJSON(ctx context.Context, method, target string, headers map[string
 	return responseJSON(resp)
 }
 
-func completeOtherChat(ctx context.Context, p Profile, model string, messages []ChatMessage) (string, error) {
+func completeOtherChat(ctx context.Context, p Profile, model string, messages []ChatMessage, purpose string) (string, error) {
 	var result string
 	err := withProviderRequest(ctx, func(ctx context.Context) error {
 		headers := map[string]string{}
@@ -164,6 +164,15 @@ func completeOtherChat(ctx context.Context, p Profile, model string, messages []
 		if err != nil {
 			return err
 		}
+		if purpose == "hotword-learning" {
+			if b, ok := body.(map[string]any); ok {
+				switch p.Protocol {
+				case "anthropic", "azure-openai":
+					b["max_tokens"] = 2048
+				}
+			}
+		}
+
 		data, err := protocolJSON(ctx, http.MethodPost, target, headers, body)
 		if err != nil {
 			return err

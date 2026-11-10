@@ -3,6 +3,7 @@
 // mygo's synthetic TextArea instead returns an explicit empty string.
 var learningProbeWindow *mygo.Window
 var learningProbeEditor objc.ID
+var learningProbeOtherEditor objc.ID
 var learningProbeHideValue bool
 
 func RunNativeProbe() {
@@ -38,8 +39,16 @@ func RunNativeProbe() {
 		}
 		learningProbeEditor = initFrame(objc.ID(class).Send(objc.RegisterName("alloc")),
 			objc.RegisterName("initWithFrame:"), struct{ X, Y, Width, Height float64 }{24, 24, 620, 240})
+		noCaretClass, err := objc.RegisterClass("SayRelNoCaretTextView", objc.GetClass("NSTextView"), nil, nil, []objc.MethodDef{{
+			Cmd: objc.RegisterName("accessibilitySelectedTextRange"), Fn: func(objc.ID, objc.SEL) objc.ID { return 0 },
+		}})
+		if err != nil {
+			log.Fatal(err)
+		}
+		learningProbeOtherEditor = initFrame(objc.ID(noCaretClass).Send(objc.RegisterName("alloc")), objc.RegisterName("initWithFrame:"), struct{ X, Y, Width, Height float64 }{24, 270, 620, 30})
 		nsWindow := objc.ID(learningProbeWindow.NativeHandle())
 		nsWindow.Send(objc.RegisterName("contentView")).Send(objc.RegisterName("addSubview:"), learningProbeEditor)
+		nsWindow.Send(objc.RegisterName("contentView")).Send(objc.RegisterName("addSubview:"), learningProbeOtherEditor)
 		mygo.App.Focus()
 		learningProbeWindow.Show()
 		learningProbeWindow.Focus()
@@ -89,58 +98,92 @@ func runDictionaryLearningProbe() {
 		return
 	}
 	report["native_insertion"] = "passed"
-	var editingElapsed atomic.Int64
+	before = insert.CaptureLearningInput(300)
+	if before == nil {
+		report["reason"] = "retained_optional_caret_capture_failed"
+		return
+	}
+	defer insert.ReleaseLearningInput(before.TrackingHandle)
+	store, err := history.Open(context.Background(), filepath.Join(os.Getenv("SAYREL_PROBE_DATA"), "learning.db"))
+	if err != nil {
+		report["reason"] = "isolated_dictionary_unavailable"
+		return
+	}
+	defer store.Close()
+	learned := make(chan []learning.LearnedWord, 1)
+	var sourceMatches atomic.Bool
 	m := learning.NewManager(learning.Options{
-		Enabled: func() bool { return true }, ReadInput: insert.ReadLearningInputState,
-		KeySource: func(func(learning.KeyEvent)) func() { return func() {} },
-		Now: func() time.Time { return time.Now().Add(time.Duration(editingElapsed.Load()) * time.Second) },
+		ReadInput: insert.ReadLearningInputState, Dictionary: store,
+		CaptureInput: insert.CaptureLearningInput, ReadTrackedInput: insert.ReadCapturedLearningInput, ReleaseInput: insert.ReleaseLearningInput,
+		PollInterval: 2 * time.Second,
+		ModelConfig: func() learning.ModelConfig {
+			return learning.ModelConfig{Enabled: true, Key: "synthetic-model", Analyze: func(_ context.Context, before, after string) ([]string, error) {
+				sourceMatches.Store(before == inserted && after == edited)
+				return []string{"青煵书店"}, nil
+			}}
+		},
+		OnLearned: func(words []learning.LearnedWord) { learned <- words },
 	})
 	defer m.Clear()
 	m.TrackInsertedDictation(learning.TrackInput{RequestID: "empty-native-editor", Before: *before, Inserted: inserted})
-	// Let the unmodified insertion be observed before making the same edit
-	// as the manual Notes acceptance. AX reads and stable-edit polling remain
-	// real; the unused Enter-key subscription above is a no-op.
+	// Real Cocoa/AX insertion and reads; the model result is synthetic and
+	// SQLite is isolated. This does not measure real IME or model accuracy.
 	time.Sleep(1100 * time.Millisecond)
-	setText := func(value string, elapsed int64) {
-		mygo.RunOnMain(func() {
-			text := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), value+"\x00")
-			learningProbeEditor.Send(objc.RegisterName("setString:"), text)
-			editingElapsed.Store(elapsed)
-		})
+	mygo.RunOnMain(func() {
+		text := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), edited+"\x00")
+		learningProbeEditor.Send(objc.RegisterName("setString:"), text)
+		objc.ID(learningProbeWindow.NativeHandle()).Send(objc.RegisterName("makeFirstResponder:"), learningProbeOtherEditor)
+	})
+	retained := insert.ReadCapturedLearningInput(before.TrackingHandle, 300, inserted)
+	if retained != nil && retained.Value == edited && !retained.HasFocus {
+		report["retained_field_after_focus_switch"] = "passed"
 	}
-	// The native text path is real; the clock advances so slow composition
-	// can be tested without making this probe take more than thirty seconds.
-	setText("今天下午我准备去青nan买几本书，然后回家整理项目记录。", 10)
-	time.Sleep(3 * time.Second)
-	if len(m.ListSuggestions()) != 0 {
-		report["reason"] = "uncommitted_pinyin_suggested"
-		report["dictionary_learning"] = "failed"
-		return
-	}
-	setText("今天下午我准备去青nan书店买几本书，然后回家整理项目记录。", 20)
-	time.Sleep(1100 * time.Millisecond)
-	setText(edited, 30)
-	deadline = time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		items := m.ListSuggestions()
-		if len(items) == 1 && items[0].Word == "青煵书店" {
+	select {
+	case words := <-learned:
+		stored, _ := store.ListDictionary(context.Background())
+		if sourceMatches.Load() && len(words) == 1 && words[0].Word == "青煵书店" && len(stored) == 1 {
 			report["dictionary_learning"] = "passed"
-			report["active_composition_past_fifteen_seconds"] = "passed"
-			break
+			if err := m.UndoLearnedWord(words[0].ID); err == nil {
+				_, created, err := store.AddLearnedDictionary(context.Background(), "青煵书店")
+				if err == nil && !created {
+					report["undo_rejection"] = "passed"
+				}
+			}
 		}
-		time.Sleep(50 * time.Millisecond)
+	case <-time.After(6 * time.Second):
+		report["reason"] = "synthetic_model_learning_timeout"
 	}
 	if report["dictionary_learning"] != "passed" {
 		report["dictionary_learning"] = "failed"
 	}
 	m.StopTracking()
-	mygo.RunOnMain(func() { learningProbeHideValue = true })
+	mygo.RunOnMain(func() {
+		learningProbeHideValue = true
+		objc.ID(learningProbeWindow.NativeHandle()).Send(objc.RegisterName("makeFirstResponder:"), learningProbeEditor)
+	})
 	// A missing value in a nonempty editor must still be rejected, even
 	// after the legitimate empty-editor case has been fixed.
 	if insert.ReadInputState(100) == nil {
 		report["unreadable_input_protected"] = "passed"
 	} else {
 		report["unreadable_input_protected"] = "failed"
+	}
+	// A separate owned field exercises missing AX selection and >12000 text.
+	mygo.RunOnMain(func() {
+		value := strings.Repeat("字", 15000)
+		text := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), value+"\x00")
+		learningProbeOtherEditor.Send(objc.RegisterName("setString:"), text)
+		objc.ID(learningProbeWindow.NativeHandle()).Send(objc.RegisterName("makeFirstResponder:"), learningProbeOtherEditor)
+	})
+	large := insert.CaptureLearningInput(300)
+	if large != nil {
+		if large.CaretUnavailable && len([]rune(large.Value)) == 15000 {
+			report["optional_caret_large_field"] = "passed"
+		}
+		insert.ReleaseLearningInput(large.TrackingHandle)
+		if insert.ReadCapturedLearningInput(large.TrackingHandle, 300, "") == nil {
+			report["released_handle_unreadable"] = "passed"
+		}
 	}
 	report["clipboard_restored"] = mygo.Clipboard.ReadText() == saved
 	if report["clipboard_restored"] != true {

@@ -98,3 +98,48 @@ the upstream files here for easy diffing.
   uses an owned Cocoa NSTextView exposing Notes' empty-value contract, then
   exercises real native insertion, AX verification and edit-to-candidate
   tracking without recording or model requests.
+
+## 2026-11-10 — LiquidType pure learning text bridge
+
+- Added `LearningHelper.swift`, a Foundation-only helper based on LiquidType
+  v0.2.0 commit `f74e168dd05d411ccf09d9f8b1314e85c9135fb5` (MIT).
+  `dictatedSpan`, `typedOver`, `kept`, `locate`, punctuation and caret helpers
+  retain the source implementations. `begin` extracts the original 24-unit
+  composed-character anchors and insertion search without AX access.
+- New ABI: `learningText(const char *json) -> char *` synchronously returns
+  owned UTF-8 JSON; `learningTextFree(char *)` frees that response. The loader
+  binds both symbols once. All request/response memory is local to one call;
+  no callbacks or mutable Swift watch state. The helper logs no input text.
+- This preserves Swift CollectionDifference alignment, Character counts and
+  canonical equivalence, plus NSString anchor-range matching. Go Myers/rune
+  and grapheme ports produced different spans for repeated Chinese text and
+  different evidence for combined accents. Go still owns watch lifecycle,
+  provider requests and SQLite persistence.
+- Existing `InputHelper` ABI, focused-input/secure/IME contract and 12,000
+  UTF-16 input limit remain unchanged. This helper does not read user input,
+  access Accessibility or modify the clipboard.
+- Built universal arm64/x86_64 with `native/build.sh LearningHelper`;
+  upstream differential and Go regression checks use synthetic strings only.
+
+## 2026-11-10 — Retain the original learning input
+
+- Added `LearningInputHelper.swift`, following LiquidType v0.2.0
+  `HotwordLearner.swift` begin/value/selection/stillFocused contracts after
+  source review. `captureLearningInput(timeout)` returns an owned UInt64
+  handle and snapshot; `readLearningInput(handle, timeout, holding)` reads the
+  same retained AX element; `releaseLearningInput(handle)` releases it.
+  `freeLearningInputString` frees each returned JSON buffer. A locked handle
+  registry prevents stale reads/release races; read retains a local reference.
+- Captures before paste to preserve the input even if focus changes immediately
+  afterwards. Each delayed begin still has to locate the inserted passage.
+  Reads original text before testing stable + frontmost/focus stop, so a final
+  edit immediately followed by a focus switch is not lost.
+- Learning permits missing caret/selection and up to 20,000 UTF-16 units;
+  no-caret fields use the original six-second settle fallback. InputHelper's
+  strict paste/replacement ABI and 12,000-unit verification remain unchanged.
+- Retains secure-input and marked-text guards, confirmed-empty Notes handling,
+  cancel/config invalidation and explicit handle cleanup on failed insertion,
+  canceled observation and completed watch. No synthetic copy or text logging.
+- Does not duplicate LiquidType's separate AssistiveMode browser accessibility
+  activation/restoration module. Retention requires an obtainable focused AX
+  element; Chrome/Electron tree activation remains a distinct compatibility gap.

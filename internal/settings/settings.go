@@ -98,8 +98,8 @@ type Settings struct {
 	AutoDetectLanguage    bool     `json:"autoDetectLanguage"`
 	PreferredLanguages    []string `json:"preferredLanguages"`
 
-	DictionaryLearning     bool `json:"dictionaryLearning"` // Authorized local edit-learning extension.
-	DesktopCommandsEnabled bool `json:"desktopCommandsEnabled"`
+	DictionaryModelLearning bool `json:"dictionaryModelLearning"` // Explicit opt-in to model analysis and automatic admission.
+	DesktopCommandsEnabled  bool `json:"desktopCommandsEnabled"`
 
 	HistoryEnabled        bool `json:"historyEnabled"`
 	SaveAudio             bool `json:"saveAudio"`

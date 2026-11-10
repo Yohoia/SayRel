@@ -287,6 +287,7 @@ func TestOnPartialRoutesLivePartials(t *testing.T) {
 	unsub := m.OnPartial(func(sessionID, text string) {
 		received <- [2]string{sessionID, text}
 	})
+	m.PushPCM([]float32{.1, -.1}, id)
 
 	live.partials <- "你好"
 	live.partials <- "你好世界"
@@ -306,6 +307,37 @@ func TestOnPartialRoutesLivePartials(t *testing.T) {
 	m.Cancel()
 }
 
+func TestSilentSessionDoesNotDisplayProviderWords(t *testing.T) {
+	m := newMachine(&fakeHandler{})
+	defer m.Cancel()
+	id := m.Start(ModeVoiceTranscript, true)
+	m.MarkStreaming()
+	var seen []string
+	m.OnPartial(func(_ string, text string) { seen = append(seen, text) })
+	// A provider may return a speculative transcript before any microphone
+	// audio or after receiving only digital silence. Neither is live speech.
+	m.emitPartial(id, "不是")
+	m.PushPCM(make([]float32, 2048), id)
+	m.emitPartial(id, "不是")
+	if len(seen) != 0 {
+		t.Fatalf("silent recording displayed provider words: %q", seen)
+	}
+	m.PushPCM([]float32{.1, -.1}, id)
+	m.emitPartial(id, "本轮语音")
+	m.PushPCM(make([]float32, 2048), id)
+	m.emitPartial(id, "本轮语音，停顿后修正")
+	if len(seen) != 2 || seen[0] != "本轮语音" || seen[1] != "本轮语音，停顿后修正" {
+		t.Fatal("speech or corrections after a pause were suppressed", seen)
+	}
+	m.Cancel()
+	next := m.Start(ModeVoiceTranscript, true)
+	m.MarkStreaming()
+	m.emitPartial(next, "不是")
+	if len(seen) != 2 {
+		t.Fatal("previous recording's audio opened the next silent preview", seen)
+	}
+}
+
 func TestLatePartialsCannotReachAnotherOrStoppedSession(t *testing.T) {
 	m := newMachine(&fakeHandler{})
 	defer m.Cancel()
@@ -314,6 +346,7 @@ func TestLatePartialsCannotReachAnotherOrStoppedSession(t *testing.T) {
 	m.Cancel()
 	current := m.Start(ModeVoiceTranscript, true)
 	m.MarkStreaming()
+	m.PushPCM([]float32{.1, -.1}, current)
 	var seen []string
 	m.OnPartial(func(_ string, text string) { seen = append(seen, text) })
 	drain := func(id, text string) { ch := make(chan string, 1); ch <- text; close(ch); m.forwardPartials(id, ch) }

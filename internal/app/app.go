@@ -140,6 +140,8 @@ func initializeApplication(icons Icons) {
 		return settingsStore.Save(next)
 	})
 	var providerStateEdited atomic.Bool
+	var wordLearning *learning.Manager
+	initialProviderState := cfg.ServiceProviders
 	hubApp.SetProviders(cfg.ServiceProviders, func(state providers.ServiceProviders) error {
 		next := settingsStore.Get()
 		next.ServiceProviders = state
@@ -148,6 +150,9 @@ func initializeApplication(icons Icons) {
 		}
 		hubApp.SetUnavailableProviders(settingsStore.CredentialsUnavailable())
 		providerStateEdited.Store(true)
+		if wordLearning != nil {
+			wordLearning.Clear()
+		}
 		return nil
 	})
 	hubApp.SetSettings(hub.SettingsView{
@@ -164,7 +169,7 @@ func initializeApplication(icons Icons) {
 		AutoPunctuation:          cfg.AutoPunctuation,
 		AddTrailingSpace:         cfg.AddTrailingSpace,
 		MuteWhileDictating:       cfg.MuteWhileDictating,
-		DictionaryLearning:       cfg.DictionaryLearning,
+		DictionaryModelLearning:  cfg.DictionaryModelLearning,
 		SaveAudio:                cfg.SaveAudio,
 		HistoryEnabled:           cfg.HistoryEnabled,
 		SendFocusedAppContext:    cfg.SendFocusedAppContext,
@@ -196,7 +201,6 @@ func initializeApplication(icons Icons) {
 	hubApp.SetVersion(mygo.App.Version())
 	hubApp.SetOnCheckUpdates(func() { updater.CheckForUpdates() })
 	var floatUI *floatingUI
-	var wordLearning *learning.Manager
 	hubApp.SetOnChange(func(v hub.SettingsView) error {
 		next := settingsStore.Get()
 		next.AppearancePreference = settings.ColorMode(v.Appearance)
@@ -221,7 +225,7 @@ func initializeApplication(icons Icons) {
 		next.AutoPunctuation = v.AutoPunctuation
 		next.AddTrailingSpace = v.AddTrailingSpace
 		next.MuteWhileDictating = v.MuteWhileDictating
-		next.DictionaryLearning = v.DictionaryLearning
+		next.DictionaryModelLearning = v.DictionaryModelLearning
 		next.SaveAudio = v.SaveAudio
 		next.HistoryEnabled = v.HistoryEnabled
 		next.SendFocusedAppContext = v.SendFocusedAppContext
@@ -249,8 +253,9 @@ func initializeApplication(icons Icons) {
 				_, _ = historyStore.CleanupHistory(context.Background(), next.HistoryRetentionDays)
 			}
 		}
+		resetLearning := !next.DictionaryModelLearning || cfg.DictionaryModelLearning != next.DictionaryModelLearning
 		cfg = next
-		if wordLearning != nil && !next.DictionaryLearning {
+		if wordLearning != nil && resetLearning {
 			wordLearning.Clear()
 		}
 		hubApp.RefreshDictionaryLearning()
@@ -356,7 +361,6 @@ func initializeApplication(icons Icons) {
 		hubApp.Show()
 	}
 
-	initialProviderState := cfg.ServiceProviders
 	handler := flow.NewWithAudio(config, insert, audioSink, historySink)
 	handler.SetConfigSource(func() flow.Config {
 		current := settingsStore.Get()
@@ -373,16 +377,42 @@ func initializeApplication(icons Icons) {
 			hist = historyStore
 		}
 		wordLearning = learning.NewManager(learning.Options{
-			Enabled:        func() bool { return settingsStore.Get().DictionaryLearning },
 			HistoryEnabled: func() bool { return settingsStore.Get().HistoryEnabled },
 			ReadInput:      insert.ReadLearningInputState,
-			KeySource: func(fn func(learning.KeyEvent)) func() {
-				return native.KeyboardOnKey(func(e native.KeyEvent) {
-					fn(learning.KeyEvent{Key: e.Key, Pressed: e.Pressed})
-				})
-			},
+			CaptureInput:   insert.CaptureLearningInput, ReadTrackedInput: insert.ReadCapturedLearningInput, ReleaseInput: insert.ReleaseLearningInput,
 			Dictionary: dict,
 			History:    hist,
+			ModelConfig: func() learning.ModelConfig {
+				current := settingsStore.Get()
+				if len(current.ServiceProviders.Profiles) == 0 && !providerStateEdited.Load() {
+					current.ServiceProviders = initialProviderState
+				}
+				return dictionaryModelConfig(current)
+			},
+			OnLearned: func(words []learning.LearnedWord) {
+				mygo.RunOnMain(func() {
+					if appQuitting.Load() {
+						return
+					}
+					if floatUI != nil {
+						floatUI.showLearnedWords(words, func() error {
+							for _, word := range words {
+								if err := wordLearning.UndoLearnedWord(word.ID); err != nil {
+									return err
+								}
+							}
+							return nil
+						})
+					}
+				})
+			},
+			OnError: func(error) {
+				mygo.RunOnMain(func() {
+					if !appQuitting.Load() {
+						hubApp.ShowToast("热词学习未完成，请检查润写模型和连接后重试。", hub.ToastError)
+					}
+				})
+			},
 			OnChanged: func() {
 				mygo.RunOnMain(func() {
 					if !appQuitting.Load() {
@@ -392,7 +422,6 @@ func initializeApplication(icons Icons) {
 			},
 		})
 		handler.SetLearning(wordLearning)
-		hubApp.SetDictionaryLearning(wordLearning)
 	}
 	var controller *recordingController
 	machine := recording.New(handler, recording.Options{OnTimeout: func() {

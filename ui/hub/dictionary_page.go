@@ -83,15 +83,14 @@ func (a *App) dictionaryPage(c *ui.Context, p palette) {
 		}
 		scroll(c.Key("dictionary-list")).Grow(1).Children(func() {
 			ui.Column(c).Gap(16).Children(func() {
-				a.dictionaryLearningPanel(c, p)
 				if len(visible) == 0 {
 					ui.Column(c).Grow(1).Padding(96, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 						if a.dictionaryQuery == "" {
 							hubText(c, "还没有词汇").FontSize(20).FixedLineHeight(24).FontWeight(700).TextColor(p.textPrimary)
 						}
-						text := "SayRel会记住您从编辑建议中确认或手动添加的名称和术语。"
+						text := "添加您常用的名称和术语，供后续语音输入使用。"
 						if a.dictionaryTab == 1 {
-							text = "SayRel会从您的编辑中建议名称和术语。确认建议后即可添加到个人词典。"
+							text = "开启自动学习后，SayRel会记住您纠正的名称和术语。"
 						}
 						if a.dictionaryTab == 2 {
 							text = "您可以手动将独特的名称和词汇添加到您的个人词典中。"

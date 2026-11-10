@@ -97,6 +97,35 @@ func TestInsertTextVerifiedChinese(t *testing.T) {
 	}
 }
 
+func TestTextMismatchDiagnosticsDistinguishEditorChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name, after, want string
+	}{
+		{"trailing-space-removed", "原有结果", "added-trailing-space-removed"},
+		{"nbsp", "原有结果\u00a0", "space-encoding"},
+		{"unchanged", "原有", "unchanged"},
+		{"other", "不同内容", "other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &fakeBackend{available: true, states: []string{snapshotJSON("原有", 2)}}
+			for i := 0; i < 30; i++ {
+				b.states = append(b.states, snapshotJSON(tc.after, len([]rune(tc.after))))
+			}
+			out := New(b).InsertText("结果", InsertOptions{})
+			if out.Error != "text-mismatch" || out.Diagnostics["difference"] != tc.want {
+				t.Fatalf("missing mismatch cause: %+v", out)
+			}
+			if len(b.inserted) != 1 || out.OK {
+				t.Fatal("diagnosis retried insertion or reported unverified text as success")
+			}
+			raw, _ := json.Marshal(out.Diagnostics)
+			if strings.Contains(string(raw), "原有") || strings.Contains(string(raw), "结果") || strings.Contains(string(raw), "不同内容") {
+				t.Fatal("diagnostics exposed input text")
+			}
+		})
+	}
+}
+
 func TestInsertTextSecureInput(t *testing.T) {
 	b, _ := json.Marshal(map[string]any{"secureInput": true})
 	s := New(&fakeBackend{available: true, states: []string{string(b)}})

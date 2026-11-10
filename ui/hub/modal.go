@@ -215,8 +215,9 @@ func (a *App) settingsSection(c *ui.Context, p palette) {
 		})
 
 		group(c, p, "learning", "词典", func() {
-			row(c, p, "从编辑中学习词汇", "在本机读取最近一次口述的修改，生成待确认的词汇建议。学习过程不发送输入框文字。", func() {
-				if typelessSwitch(c, p, "sw-dictionary-learning", "从编辑中学习词汇开关", &a.settings.DictionaryLearning).Changed() {
+
+			row(c, p, "自动学习热词", "开启后，将本次口述及修改后的片段交给当前润写模型分析；通过校验的名称和术语自动加入词典，并提供撤销。", func() {
+				if typelessSwitch(c, p, "sw-dictionary-model-learning", "自动学习热词开关", &a.settings.DictionaryModelLearning).Changed() {
 					changed = true
 				}
 			})

@@ -21,7 +21,7 @@ func TestTypelessDefaultsAndRemovedWritingSettings(t *testing.T) {
 	}
 	store := NewStore(path)
 	got := store.Get()
-	if got.LaunchAtLogin || !got.ShowInDock || !got.HistoryEnabled || got.Language != "zh-CN" || !got.DictionaryLearning {
+	if got.LaunchAtLogin || !got.ShowInDock || !got.HistoryEnabled || got.Language != "zh-CN" || got.DictionaryModelLearning {
 		t.Fatalf("partial document merge: %+v", got)
 	}
 	if err := store.Save(got); err != nil {
@@ -31,7 +31,7 @@ func TestTypelessDefaultsAndRemovedWritingSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"polishLevel", "writingStyle", "customInstructions"} {
+	for _, key := range []string{"polishLevel", "writingStyle", "customInstructions", "dictionaryLearning"} {
 		if strings.Contains(string(data), `"`+key+`"`) {
 			t.Fatalf("removed setting persisted: %s", key)
 		}

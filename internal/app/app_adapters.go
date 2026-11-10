@@ -55,3 +55,11 @@ func (a audioFileSink) WriteAudio(id string, ogg []byte) (string, error) {
 	}
 	return file, nil
 }
+
+func (nativeInsertBackend) CaptureLearningInput(timeout int32) (string, error) {
+	return native.CaptureLearningInput(timeout)
+}
+func (nativeInsertBackend) ReadCapturedLearningInput(handle uint64, timeout int32, holding string) (string, error) {
+	return native.ReadCapturedLearningInput(handle, timeout, holding)
+}
+func (nativeInsertBackend) ReleaseLearningInput(handle uint64) { native.ReleaseLearningInput(handle) }

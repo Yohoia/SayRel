@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -51,10 +52,11 @@ type Refinement struct {
 
 // Insertion mirrors InsertionOutcome.
 type Insertion struct {
-	Verification string `json:"verification,omitempty"`
-	Method       string `json:"method,omitempty"`
-	OK           bool   `json:"ok"`
-	Error        string `json:"error,omitempty"`
+	Verification string         `json:"verification,omitempty"`
+	Method       string         `json:"method,omitempty"`
+	OK           bool           `json:"ok"`
+	Error        string         `json:"error,omitempty"`
+	Diagnostics  map[string]any `json:"diagnostics,omitempty"`
 }
 
 // DeliveryTiming mirrors deliveryTiming.
@@ -168,7 +170,8 @@ func Str(v string) *string { return &v }
 
 // Store is an open history database connection.
 type Store struct {
-	db *sqlite.DB
+	db           *sqlite.DB
+	dictionaryMu sync.Mutex
 }
 
 const columns = "id, status, mode, refined_text, duration, created_at, updated_at, " +
@@ -225,6 +228,10 @@ func (s *Store) migrate(ctx context.Context) error {
 			updated_at TEXT NOT NULL
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_dictionary_word ON dictionary(word)`,
+		`CREATE TABLE IF NOT EXISTS dictionary_learning_rejections (
+			word_key TEXT PRIMARY KEY NOT NULL,
+			created_at TEXT NOT NULL
+		)`,
 		`CREATE TABLE IF NOT EXISTS recording_event (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			session_id TEXT NOT NULL,
@@ -502,6 +509,16 @@ func (s *Store) SearchDictionary(ctx context.Context, query string, limit int) (
 // AddDictionary inserts a trimmed word, or returns the existing entry when
 // the exact word is already present. It mirrors dictionary.addWord.
 func (s *Store) AddDictionary(ctx context.Context, word, source string, language *string) (DictionaryEntry, error) {
+	s.dictionaryMu.Lock()
+	defer s.dictionaryMu.Unlock()
+	if source == "" {
+		source = "manual"
+	}
+	entry, err := s.addDictionary(ctx, word, source, language)
+	return entry, err
+}
+
+func (s *Store) addDictionary(ctx context.Context, word, source string, language *string) (DictionaryEntry, error) {
 	word = strings.TrimSpace(word)
 	if word == "" {
 		return DictionaryEntry{}, errors.New("word is required")
@@ -512,7 +529,10 @@ func (s *Store) AddDictionary(ctx context.Context, word, source string, language
 	if existing, found, err := s.dictionaryByWord(ctx, word); err != nil {
 		return DictionaryEntry{}, err
 	} else if found {
-		return existing, nil
+		if source == "manual" {
+			_, err = s.db.Execute(ctx, `DELETE FROM dictionary_learning_rejections WHERE word_key = ?`, learningWordKey(word))
+		}
+		return existing, err
 	}
 	if source == "" {
 		source = "manual"
@@ -526,9 +546,12 @@ func (s *Store) AddDictionary(ctx context.Context, word, source string, language
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	_, err := s.db.Execute(ctx, `INSERT INTO dictionary (id, word, source, language, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?)`,
-		entry.ID, entry.Word, entry.Source, stringOrNil(language), entry.CreatedAt, entry.UpdatedAt)
+	statements := []sqlite.Statement{{SQL: `INSERT INTO dictionary (id, word, source, language, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, Args: []any{entry.ID, entry.Word, entry.Source, stringOrNil(language), entry.CreatedAt, entry.UpdatedAt}}}
+	if source == "manual" {
+		statements = append(statements, sqlite.Statement{SQL: `DELETE FROM dictionary_learning_rejections WHERE word_key = ?`, Args: []any{learningWordKey(word)}})
+	}
+	_, err := s.db.Transaction(ctx, statements)
 	if err != nil {
 		return DictionaryEntry{}, err
 	}
@@ -539,6 +562,8 @@ func (s *Store) AddDictionary(ctx context.Context, word, source string, language
 // date. It mirrors dictionary.updateWord, including the case-insensitive
 // duplicate check.
 func (s *Store) UpdateDictionary(ctx context.Context, id, value string) (DictionaryEntry, error) {
+	s.dictionaryMu.Lock()
+	defer s.dictionaryMu.Unlock()
 	word := strings.TrimSpace(value)
 	if word == "" || textutil.UTF16Len(word) > 100 {
 		return DictionaryEntry{}, errors.New("Enter 1 to 100 characters.")
@@ -568,6 +593,8 @@ func (s *Store) UpdateDictionary(ctx context.Context, id, value string) (Diction
 
 // RemoveDictionary deletes a dictionary entry.
 func (s *Store) RemoveDictionary(ctx context.Context, id string) error {
+	s.dictionaryMu.Lock()
+	defer s.dictionaryMu.Unlock()
 	_, err := s.db.Execute(ctx, `DELETE FROM dictionary WHERE id = ?`, id)
 	return err
 }

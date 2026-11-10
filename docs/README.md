@@ -20,19 +20,26 @@
 - [Ask anything 选文处理](ask-anything-alignment.md)
 - [网页动作与联网回答](web-actions.md)
 - [首页统计](home-statistics.md)
-- [本地词典学习与候选确认](dictionary-learning.md)
+- [词典学习入口与历史](dictionary-learning.md)
+- [LiquidType 0.2.0 学习适配](liquidtype-learning-implementation.md)：替换旧规则和候选模式，独立提词、自动入库、撤销拒绝及适配边界。
+- [LiquidType 0.2.0 清理前审计](liquidtype-learning-parity-audit.md)：替换前的偏差证据，最终状态以替换记录为准。
+- [学到的词如何用于识别](hotword-application-evaluation.md)：权重、预算、润写参考与 LiquidType 的取舍评估。
 - [本地凭据存储](credentials.md)
 
 历史列表、音频导出、音频重试和保留清理已统一记录在[逐模块复核](typeless-parity-review.md)中；当前没有额外的列表内播放器或重新润写入口。
 
 ## 待讨论的自动学习研究
 
-2026-11-07 用户决定保留当前词汇学习策略，后续优化待找到合适方案再推进。下列研究尚未接入产品，不是当前开发排期，也不授权增加手动风格、润写等级、自定义 prompt 或规则管理功能。
+下列文档保留各阶段的研究与未采纳建议。2026-11-10 用户已选择 LiquidType 0.2.0 路线，已实施部分以[学习适配](liquidtype-learning-implementation.md)为准；其余研究不代表排期，也不授权增加手动风格、润写等级、自定义 prompt 或规则管理功能。
 
 - [当前策略与参考产品核查](reference-auto-learning-research.md)：先了解当前实现、限制及 Typeless 等产品的证据边界。
 - [自动词典学习技术方案](auto-dictionary-solution-research.md)：Typeless 官方描述、中文提取与语义审查建议，含用户此前讨论原文。
 - [同类产品实现调研](auto-added-products-implementation-research.md)：VoiceInk、TypeWhisper、SaidDone 等产品的固定源码与文档依据。
 - [中文词典学习项目设计](chinese-dictionary-project-design.md)：结合当前 Go/Swift 链路的适配建议与待决定事项。
+- [Digo、LiquidType、Offhand 学习比较](digo-liquidtype-offhand-learning-comparison.md)：2026-11-10 本地新增资料复核、当前中文漏学实跑与下一轮建议。
+- [Digo 更正学习](digo-auto-learning-source-review.md)：历史显式纠正、替换规则持久化及后处理边界。
+- [LiquidType 0.3.5 本地资料复核](liquidtype-local-auto-learning-source-review.md)：新版云端学习协议、客户端来源校验、撤销拒绝及 ASR 传词，与旧公开源码分开记录。
+- [Offhand 本地编辑学习](offhand-auto-learning-source-review.md)：中文分词与拼音筛选、词典/误听分离、隔离样本与编译层证据边界。
 - [Talk 自动热词学习](talk-auto-learning-source-review.md)：中文语义提取、编辑捕获、保存、应用和测试边界；已包含交叉核对结论。
 - [LiquidType 编辑学习与中文边界](liquidtype-auto-learning-source-review.md)
 - [LiquidType Jev 快速通道](liquidtype-jev-source-review.md)

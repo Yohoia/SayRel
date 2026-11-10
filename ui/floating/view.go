@@ -25,6 +25,7 @@ type Bar struct {
 	ShowLiveTranscript                  bool
 	MicrophoneDevice                    string
 	Issue                               *Issue
+	LearnedNotice                       *LearnedNotice
 	ActionBusy                          bool
 	ActionError                         string
 	ShowHoverTip                        bool
@@ -120,6 +121,7 @@ func (b *Bar) View(c *ui.Context) {
 		if b.Status == StatusLongPressing {
 			b.longPressBubble(c)
 		}
+		b.learnedWordNotice(c)
 		b.microphoneNotice(c)
 		if b.showTranscript() {
 			b.liveTranscript(c)

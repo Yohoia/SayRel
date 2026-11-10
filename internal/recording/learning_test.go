@@ -28,3 +28,22 @@ func TestRecordingStopsEditTrackingAtSessionBoundaries(t *testing.T) {
 		t.Fatal("entering a guide did not stop external edit tracking", err)
 	}
 }
+
+type finishingLearningHandler struct {
+	learningLifecycleHandler
+	finishes int
+}
+
+func (h *finishingLearningHandler) FinishLearningTracking() { h.finishes++ }
+
+func TestNextRecordingFinishesLearningWhileCancelDiscards(t *testing.T) {
+	h := &finishingLearningHandler{}
+	m := New(h, Options{})
+	if m.Start(ModeVoiceTranscript, true) == "" || h.finishes != 1 || h.stops != 0 {
+		t.Fatal("new recording did not seal old learning", h.finishes, h.stops)
+	}
+	m.Cancel()
+	if h.stops != 1 || h.finishes != 1 {
+		t.Fatal("cancel incorrectly finalized learning", h.finishes, h.stops)
+	}
+}

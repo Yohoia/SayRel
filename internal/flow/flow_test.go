@@ -59,15 +59,18 @@ func (f *fakeAudioSink) WriteAudio(id string, ogg []byte) (string, error) {
 }
 
 type fakeLearning struct {
-	snapshot *insertion.InputSnapshot
-	captured int
-	tracked  []learning.TrackInput
+	snapshot  *insertion.InputSnapshot
+	captured  int
+	discarded int
+	tracked   []learning.TrackInput
 }
 
 func (f *fakeLearning) CaptureSnapshot() *insertion.InputSnapshot {
 	f.captured++
 	return f.snapshot
 }
+
+func (f *fakeLearning) DiscardSnapshot(*insertion.InputSnapshot) { f.discarded++ }
 
 func (f *fakeLearning) TrackInsertedDictation(in learning.TrackInput) {
 	f.tracked = append(f.tracked, in)
@@ -418,7 +421,7 @@ func TestProcessTracksDictionaryLearning(t *testing.T) {
 	path := t.TempDir() + "/settings.json"
 	store := settings.NewStore(path)
 	prefs := store.Get()
-	prefs.DictionaryLearning = true
+	prefs.DictionaryModelLearning = true
 	prefs.HistoryEnabled = false
 	if err := store.Save(prefs); err != nil {
 		t.Fatal(err)
@@ -450,7 +453,25 @@ func TestProcessTracksDictionaryLearning(t *testing.T) {
 	if tracked.HistoryID != nil {
 		t.Fatalf("history id = %v, want nil when history disabled", tracked.HistoryID)
 	}
-	prefs.DictionaryLearning = false
+	// A native paste may succeed in an editor that cannot expose a caret.
+	// The retained learner must still get a chance to locate the inserted
+	// passage; the paste result itself remains explicitly unverified.
+	for _, handle := range []uint64{0, 9} {
+		sink := &fakeLearning{snapshot: &insertion.InputSnapshot{TrackingHandle: handle, TargetID: "retained", CaretUnavailable: true}}
+		ctl := New(cfg, insertion.New(&fakeInsertBackend{available: true}))
+		ctl.SetLearning(sink)
+		_, err := ctl.Process(context.Background(), &recording.Session{ID: "optional-caret", AsrRequestID: "retained"}, recording.Input{Kind: recording.InputAudio, PCM: []float32{.1}, Mode: recording.ModeVoiceTranscript, DurationMs: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if handle != 0 && len(sink.tracked) != 1 {
+			t.Fatal("retained field was gated by insertion caret validation")
+		}
+		if handle == 0 && (len(sink.tracked) != 0 || sink.discarded != 1) {
+			t.Fatal("unverified ordinary snapshot started learning or was not discarded")
+		}
+	}
+	prefs.DictionaryModelLearning = false
 	if err := store.Save(prefs); err != nil {
 		t.Fatal(err)
 	}

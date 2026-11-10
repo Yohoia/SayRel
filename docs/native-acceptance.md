@@ -1,5 +1,29 @@
 # 原生联调记录
 
+## 2026-11-10：Kero 插入后出现核验弹窗
+
+用户再次报告文字已在 Kero 输入框内，仍弹出“无法验证插入结果”。只读查询最近两条历史的时间及 insertion 状态字段（未输出正文/凭据），两次均为 `unknown/native/text-mismatch`，排除了这两次走 unreadable-input 或 target-changed 分支。后续只读 AX 探针返回焦点 AXUnknown，原输入框当前未暴露为可检查的文本控件；未在用户编辑器模拟粘贴，不能据此回推当时具体字符差异。
+
+目前待区分：编辑器改变末尾空格/空格编码/换行；粘贴更新超过 400ms；前后正文其他变化。原始记录没有字符差异诊断，因此本轮不宣称确定了空格是原因，不改成无条件成功，也不增加重复粘贴。
+
+增加无正文诊断：失败时记录 before/expected/actual UTF-16 长度、首个差异位置、读取次数，以及固定分类 `unchanged`、`added-trailing-space-removed`、`space-encoding`、`line-endings`、`outer-whitespace`、`other`。数据随原有 insertion metadata 保存，不新增目标文本、目标标识、录音或凭据。分类只是诊断，不放宽核验。等待用户再次复测后只读这些字段确认精确原因。
+
+回归 `TestTextMismatchDiagnosticsDistinguishEditorChanges` 修复前四个分支均失败，补充后通过；同时断言只插入一次、未验证结果不报成功、诊断不含输入词。插入、历史、流程、应用四包 race 与 vet 通过。没有把合成测试当作 Kero 实机修复通过。
+
+用户随后复测，诊断为 `difference=other`：before/expected/actual 分别为 1093/1113/1055 UTF-16，首差异位置 0，读取 10 次；已排除本次仅末尾空格或换行规范化导致的匹配失败，仍未锁定 Kero 读回内容变化的具体原因。该条记录已完成，但用户报告 Thinking 悬浮条偶发停留；未修改收尾代码，按用户要求重启后，用户确认悬浮条恢复正常消失，暂时观察。隔离 `check_answer_window.py` 四场景通过，不将其算作偶发收尾问题已修复。
+
+## 2026-11-10：未说话时出现实时字幕
+
+用户截图显示按 Fn 后、尚未说话时字幕出现“不是”。静态检查：`showStarting` 和 idle/取消会清空 Partial，Machine 和主线程分别检查 session，原生 audioStart 也清空 pending PCM。未读取用户当前输入、录音、历史或凭据，未请求真实模型，因此截图个案的精确来源仍待实机验证。
+
+可重复缺口：`go test ./internal/recording -run '^TestSilentSessionDoesNotDisplayProviderWords$' -count=1 -v` 在修复前失败，未收到音频和收到全零 PCM 时，服务商合成 partial“不是”均被转发。测试直接调用实际 Machine partial 路径，无网络、无录音。
+
+修复为 session 保存 `previewHasSound`，本轮 PCM 通过现有 `soundInWindow` 后才向字幕订阅者转发 partial。沿用 Typeless `analysis/beautified/renderer/static/mjs/BHIm7wKJ.mjs:3983–4033` 的声音检测，不改无声六秒提示、最终转写或字幕布局。新 session 自动重置门控；已检测声音后的停顿不阻止字幕修正。它只能过滤尚无音频/静音时的猜词，不能区分人声与环境声、提示音，也不能根除识别服务幻觉。
+
+回归测试由失败转为通过，正常 partial、旧 session/停止后的 partial 保护通过。录音、应用、悬浮三包 race 与 vet 通过；全仓测试通过（仍跳过五个会读取用户实时输入的 native 测试）。未将合成验证记作用户截图场景实机通过。
+
+正式 `mygo build -sign 'SayRel Local Signing'`、严格签名校验及 diff 检查通过；经 LaunchServices 重启正式应用，新进程 PID 39074。未使用真实录音或真实模型验收本次字幕问题。
+
 日期：2026-11-05。按“真实听写 → 操作及异常 → 翻译与提问 → 数据功能 → 发布”的顺序推进；界面截图、模拟协议和真实设备分别记录，不相互替代。
 
 | 项目 | 当前证据 | 结论 |

@@ -38,7 +38,8 @@ def main():
                         "github.com/yohoia/mygo-sayrel/internal/insertion")
         if args.dictionary_learning:
             dependencies += ("github.com/ebitengine/purego", "github.com/ebitengine/purego/objc",
-                             "github.com/yohoia/mygo-sayrel/internal/learning")
+                             "github.com/yohoia/mygo-sayrel/internal/learning", "context", "path/filepath",
+                             "github.com/yohoia/mygo-sayrel/internal/history", "strings")
         else:
             dependencies += ("github.com/egoist/mygo/ui",)
         source = add_imports(source, dependencies)
@@ -77,7 +78,7 @@ def main():
                 raise SystemExit("BLOCKED: native probe did not report before its deadline")
             result = json.loads(report.read_text())
             print(json.dumps(result, ensure_ascii=False, indent=2))
-            expected = ("native_insertion", "dictionary_learning", "unreadable_input_protected") if args.dictionary_learning else ("native_insertion", "native_replacement")
+            expected = ("native_insertion", "dictionary_learning", "undo_rejection", "retained_field_after_focus_switch", "optional_caret_large_field", "released_handle_unreadable", "unreadable_input_protected") if args.dictionary_learning else ("native_insertion", "native_replacement")
             if any(result.get(key) != "passed" for key in expected):
                 raise SystemExit(1)
         finally:

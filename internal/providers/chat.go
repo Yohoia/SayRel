@@ -51,7 +51,7 @@ func CompleteChat(ctx context.Context, p Profile, model string, messages []ChatM
 		return "", providerError("Select a language model provider")
 	}
 	if p.Protocol != "openai-chat" {
-		return completeOtherChat(ctx, p, model, messages)
+		return completeOtherChat(ctx, p, model, messages, purpose)
 	}
 	var text string
 	err := withProviderRequest(ctx, func(reqCtx context.Context) error {
@@ -65,7 +65,18 @@ func CompleteChat(ctx context.Context, p Profile, model string, messages []ChatM
 			"temperature": 0.2,
 			"stream":      false,
 		}
-		if supportsDeepSeekThinking(p, model) {
+		if purpose == "hotword-learning" {
+			body["max_tokens"] = 2048
+			switch u, _ := url.Parse(p.Endpoint); u.Hostname() {
+			case "openrouter.ai":
+				body["reasoning"] = map[string]any{"enabled": false}
+			case "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com":
+				body["enable_thinking"] = false
+			}
+			if supportsDeepSeekThinking(p, model) {
+				body["thinking"] = map[string]any{"type": "disabled"}
+			}
+		} else if supportsDeepSeekThinking(p, model) {
 			switch p.ThinkingMode {
 			case "enabled":
 				body["thinking"] = map[string]any{"type": "enabled"}

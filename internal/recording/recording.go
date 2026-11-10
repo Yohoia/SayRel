@@ -182,6 +182,9 @@ type Session struct {
 	// samples counts every PCM sample pushed, so detection can see only the
 	// audio that arrives after its analyser is connected.
 	samples int
+	// previewHasSound is session-local and only gates the optional live
+	// caption. It uses the existing sound detector, not semantic speech/VAD.
+	previewHasSound bool
 
 	stopCh   chan struct{}
 	stopOnce sync.Once
@@ -514,7 +517,11 @@ func (m *Machine) start(mode Mode, handsFree bool) string {
 		}}
 		return ""
 	}
-	m.stopLearningTracking()
+	if h, ok := m.handler.(interface{ FinishLearningTracking() }); ok && m.practiceTarget == nil {
+		h.FinishLearningTracking()
+	} else {
+		m.stopLearningTracking()
+	}
 	session, err := m.newSession(requested)
 	if err != nil {
 		m.setInitializationError(requested, err, false)
@@ -695,8 +702,10 @@ func (m *Machine) emitPartial(sessionID, text string) {
 	// SayRel beginAsr drops partials after the owning session is replaced,
 	// cancelled or stopped. A closed provider channel may still have buffered
 	// values, so Abort/close alone does not provide this guarantee.
+	// The optional preview also waits for sound from this session: provider
+	// hypotheses received before audio or on digital silence are not captions.
 	m.mu.Lock()
-	active := m.session != nil && m.session.ID == sessionID && !m.session.Stopped && m.session.ctx.Err() == nil
+	active := m.session != nil && m.session.ID == sessionID && !m.session.Stopped && m.session.ctx.Err() == nil && m.session.previewHasSound
 	m.mu.Unlock()
 	if !active {
 		return
@@ -735,6 +744,9 @@ func (m *Machine) PushPCM(chunk []float32, sessionID string) {
 	}
 	s.Frames = append(s.Frames, chunk)
 	s.samples += len(chunk)
+	if !s.previewHasSound && soundInWindow(chunk) {
+		s.previewHasSound = true
+	}
 	live := s.Live
 	m.mu.Unlock()
 	if live != nil {

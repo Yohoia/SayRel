@@ -152,7 +152,7 @@ func ConfigFromSettings(s settings.Settings) Config {
 		SendScreenContext:         s.SendScreenContext,
 		HistoryEnabled:            s.HistoryEnabled,
 		SaveAudio:                 s.SaveAudio,
-		DictionaryLearning:        s.DictionaryLearning, // Authorized local confirmation adapter.
+		DictionaryLearning:        s.DictionaryModelLearning, // LiquidType learning is the only learning path.
 		Providers:                 s.ServiceProviders,
 		WebSearch:                 s.WebSearch,
 	}
@@ -212,6 +212,14 @@ func (c *Controller) SetLearning(l Learning) { c.learning = l }
 func (c *Controller) StopLearningTracking() {
 	if tracker, ok := c.learning.(interface{ StopTracking() }); ok {
 		tracker.StopTracking()
+	}
+}
+
+func (c *Controller) FinishLearningTracking() {
+	if tracker, ok := c.learning.(interface{ FinishTracking() }); ok {
+		tracker.FinishTracking()
+	} else {
+		c.StopLearningTracking()
 	}
 }
 
@@ -696,7 +704,8 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 		})
 		insertionOutcome = &outcome
 		delivery = insertion.DeliveryFor(outcome)
-		if outcome.OK && learningBefore != nil && ctx.Err() == nil {
+		learnableInsert := outcome.OK || learningBefore != nil && learningBefore.TrackingHandle != 0 && outcome.Method == insertion.MethodNative && outcome.Verification == insertion.VerificationUnknown && (outcome.Error == "unreadable-input" || outcome.Error == "text-mismatch")
+		if learnableInsert && learningBefore != nil && ctx.Err() == nil {
 			var historyID *string
 			if config.HistoryEnabled && c.history != nil {
 				id := session.ID
@@ -708,6 +717,10 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 				Before:    *learningBefore,
 				Inserted:  refined,
 			})
+		} else if discard, ok := c.learning.(interface {
+			DiscardSnapshot(*insertion.InputSnapshot)
+		}); ok {
+			discard.DiscardSnapshot(learningBefore)
 		}
 	}
 
@@ -745,6 +758,7 @@ func (c *Controller) Process(ctx context.Context, session *recording.Session, in
 				Method:       string(insertionOutcome.Method),
 				OK:           insertionOutcome.OK,
 				Error:        insertionOutcome.Error,
+				Diagnostics:  insertionOutcome.Diagnostics,
 			}
 		}
 		contextJSON, _ := json.Marshal(appContext)

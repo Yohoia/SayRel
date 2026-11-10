@@ -20,11 +20,15 @@ type floatingUI struct {
 	bar *floating.Bar
 	win *mygo.Window
 
-	gen         atomic.Uint64
-	expanded    atomic.Bool
-	alertActive atomic.Bool
-	idle        atomic.Bool
-	handsFree   atomic.Bool
+	gen            atomic.Uint64
+	expanded       atomic.Bool
+	alertActive    atomic.Bool
+	noticeActive   atomic.Bool
+	noticeGen      atomic.Uint64
+	learnedMu      sync.Mutex
+	pendingLearned []learnedBatch
+	idle           atomic.Bool
+	handsFree      atomic.Bool
 
 	hoverMu sync.Mutex
 	hover   hoverTrack
@@ -161,7 +165,7 @@ func (f *floatingUI) updateMouseRegion() {
 	alertRect := f.bar.AlertRect()
 	pillRect := f.bar.PillRect()
 
-	overAlert := f.alertActive.Load() && contains(alertRect, cursor, wx, wy)
+	overAlert := (f.alertActive.Load() || f.noticeActive.Load()) && contains(alertRect, cursor, wx, wy)
 	overPill := contains(pillRect, cursor, wx, wy)
 
 	f.win.SetIgnoreMouseEvents(!(overAlert || overPill))
@@ -329,9 +333,12 @@ func (f *floatingUI) showStarting() {
 	f.stopWaveform()
 	f.stopProgress()
 	f.alertActive.Store(false)
+	f.noticeActive.Store(false)
+	f.noticeGen.Add(1)
 	f.idle.Store(false)
 	f.gen.Add(1)
 	f.set(func(b *floating.Bar) {
+		b.LearnedNotice = nil
 		b.Status = floating.StatusStartingMicrophone
 		b.MicrophoneDevice = ""
 		b.Countdown = ""
@@ -430,6 +437,7 @@ func (f *floatingUI) hide() {
 		b.ShowHoverTip = false
 		b.Mode = ""
 	})
+	f.tryShowPendingLearned()
 	f.collapseWhenIdle()
 }
 
@@ -439,7 +447,7 @@ func (f *floatingUI) collapseWhenIdle() {
 		f.hoverMu.Lock()
 		over := f.hover.over
 		f.hoverMu.Unlock()
-		if f.gen.Load() == gen && f.idle.Load() && !over {
+		if f.gen.Load() == gen && f.idle.Load() && !over && !f.noticeActive.Load() {
 			f.setExpanded(false)
 		}
 	})

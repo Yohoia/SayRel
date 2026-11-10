@@ -8,6 +8,10 @@
 
 2026-11-08 补充：[LiquidType 源码核查](liquidtype-auto-learning-source-review.md)提供目标词提取后用字符差异验证出处、纯删除纠正、光标/焦点结束与撤销抑制的具体机制。纯函数验证显示其中文段尾补全可能先被裁掉，未合并系统 NLP 扩词也仍漏“书店”后缀。因此下文局部证据应保留有歧义的中文词内补全交语义分类，不直接采用其裁剪/四字扩词限制。[Jev](liquidtype-jev-source-review.md)是独立润写竞速，与词典任务分开研究。
 
+2026-11-10 补充：[Digo、LiquidType、Offhand 本地资料比较](digo-liquidtype-offhand-learning-comparison.md)确认 Digo 偏向显式纠正后的替换规则，LiquidType 新版 0.3.5 已将提词服务化，Offhand 提供本地分词与拼音筛选。新版 LiquidType 云端算法不可见；Offhand 在空词典中仍会截短罕见中文店名。当前 SayRel 实跑同音单字修正、短句和词内补字均有漏学，进一步支持下文先保留编辑证据、再提完整词和审查的方向。本轮仅补充研究，没有实施模型分析或自动直接入库。
+
+随后用户选择采用 LiquidType 0.2.0 并明确自动加入及撤销，已实施范围见[学习适配](liquidtype-learning-implementation.md)。下文仍保留原讨论稿，候选确认、名称新增分类等旧建议不能直接当成新模型模式的已实现行为；实际模型模式采用同音/近音纠错目标和自动入库。
+
 ## 1. 建议选择
 
 **保留现有插入、观察、建议确认与 SQLite 词典；把 `internal/learning` 的“短替换词形规则”改为“局部编辑证据 → 完整词提取 → 可复用性审查 → 程序校验”。**

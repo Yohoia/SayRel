@@ -5,7 +5,9 @@ package insertion
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/yohoia/mygo-sayrel/internal/providers"
 	"github.com/yohoia/mygo-sayrel/internal/textutil"
@@ -36,6 +38,9 @@ type Outcome struct {
 	Method       Method
 	OK           bool
 	Error        string
+	// Diagnostics contains only lengths, positions and fixed reason labels;
+	// never captured input, pasted text, or target identifiers.
+	Diagnostics map[string]any
 }
 
 // Delivery mirrors the Delivery union used by VoiceFlowResult.
@@ -69,17 +74,22 @@ func New(backend Backend) *Service { return &Service{Backend: backend} }
 
 // InputSnapshot mirrors inputSnapshotSchema from src/shared/editLearning.ts.
 type InputSnapshot struct {
-	TargetID        string
-	HasFocus        bool
-	SecureInput     bool
-	Value           string
-	CaretLocation   int
-	SelectionLength int
-	HasMarkedText   bool
-	IsEditable      *bool
+	// Learning-only retained AX handle and optional-caret marker. Insertion
+	// validation keeps its original strict focus/selection contract.
+	TrackingHandle   uint64
+	CaretUnavailable bool
+	TargetID         string
+	HasFocus         bool
+	SecureInput      bool
+	Value            string
+	CaretLocation    int
+	SelectionLength  int
+	HasMarkedText    bool
+	IsEditable       *bool
 }
 
 type rawInputState struct {
+	TrackingHandle  uint64  `json:"trackingHandle"`
 	TargetID        *string `json:"targetId"`
 	HasFocus        *bool   `json:"hasFocus"`
 	SecureInput     *bool   `json:"secureInput"`
@@ -305,6 +315,8 @@ func (s *Service) deliverText(payload string, dispatch func() int32, isCancelled
 			expected := textutil.UTF16Substring(before.Value, 0, before.CaretLocation) + payload +
 				textutil.UTF16Substring(before.Value, before.CaretLocation+before.SelectionLength, textutil.UTF16Len(before.Value))
 			deadline := time.Now().Add(400 * time.Millisecond)
+			lastValue := before.Value
+			reads := 0
 			for {
 				if isCancelled() {
 					return Outcome{Verification: VerificationUnknown, Method: MethodNative, Error: "cancelled"}
@@ -323,6 +335,8 @@ func (s *Service) deliverText(payload string, dispatch func() int32, isCancelled
 				if after.Value == expected {
 					return Outcome{Verification: VerificationVerified, Method: MethodNative, OK: true}
 				}
+				lastValue = after.Value
+				reads++
 				time.Sleep(40 * time.Millisecond)
 				if time.Now().After(deadline) {
 					break
@@ -331,7 +345,8 @@ func (s *Service) deliverText(payload string, dispatch func() int32, isCancelled
 			if isCancelled() {
 				return Outcome{Verification: VerificationUnknown, Method: MethodNative, Error: "cancelled"}
 			}
-			return Outcome{Verification: VerificationUnknown, Method: MethodNative, Error: "text-mismatch"}
+			return Outcome{Verification: VerificationUnknown, Method: MethodNative, Error: "text-mismatch",
+				Diagnostics: mismatchDiagnostics(before, payload, expected, lastValue, reads)}
 		}
 	}
 	if isCancelled() {
@@ -341,6 +356,38 @@ func (s *Service) deliverText(payload string, dispatch func() int32, isCancelled
 		return Outcome{Verification: VerificationNotAttempted, Method: MethodNative, Error: "clipboard-unavailable"}
 	}
 	return Outcome{Verification: VerificationNotAttempted, Method: MethodClipboard, Error: "native-insert-unavailable"}
+}
+
+// Describe a failed comparison without retaining any target text. Labels are
+// diagnostic only: they never relax verification or trigger another paste.
+func mismatchDiagnostics(before *InputSnapshot, payload, expected, actual string, reads int) map[string]any {
+	difference := "other"
+	withoutLastSpace := ""
+	if strings.HasSuffix(payload, " ") {
+		withoutLastSpace = textutil.UTF16Substring(before.Value, 0, before.CaretLocation) + strings.TrimSuffix(payload, " ") +
+			textutil.UTF16Substring(before.Value, before.CaretLocation+before.SelectionLength, textutil.UTF16Len(before.Value))
+	}
+	switch {
+	case actual == before.Value:
+		difference = "unchanged"
+	case strings.HasSuffix(payload, " ") && actual == withoutLastSpace:
+		difference = "added-trailing-space-removed"
+	case strings.ReplaceAll(actual, "\u00a0", " ") == strings.ReplaceAll(expected, "\u00a0", " "):
+		difference = "space-encoding"
+	case strings.ReplaceAll(actual, "\r\n", "\n") == strings.ReplaceAll(expected, "\r\n", "\n"):
+		difference = "line-endings"
+	case strings.TrimSpace(actual) == strings.TrimSpace(expected):
+		difference = "outer-whitespace"
+	}
+	a, e := utf16.Encode([]rune(actual)), utf16.Encode([]rune(expected))
+	first := 0
+	for first < len(a) && first < len(e) && a[first] == e[first] {
+		first++
+	}
+	return map[string]any{
+		"difference": difference, "beforeUTF16": textutil.UTF16Len(before.Value),
+		"expectedUTF16": len(e), "actualUTF16": len(a), "firstDifferenceUTF16": first, "reads": reads,
+	}
 }
 
 // DeliveryFor mirrors insertionDelivery.

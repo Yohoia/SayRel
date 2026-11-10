@@ -284,6 +284,10 @@
     "Get help": "获取帮助",
     "No target language selected": "未选择目标语言",
     "Select a target language in Settings to enable translation.": "在设置中选择目标语言以启用翻译。",
-    "Open Settings": "打开设置"
+    "Open Settings": "打开设置",
+    "Added to your dictionary": "已添加到您的词典",
+    "Got it, won't learn %s": "知道了，不再自动学习：%s",
+    "Got it, won't learn these %d words": "已撤销，不再自动学习这 %d 个词",
+    "Undo failed. Try again.": "撤销未完成，请重试。"
   }
 }
