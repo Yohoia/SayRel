@@ -1,6 +1,6 @@
 # Ask anything 选文处理对齐
 
-2026-11-05：按用户明确批准的“原版协议本地适配”，接入 `reply`／`replace` 分流与原生选区替换。真实录音在不同外部应用中的完整验收仍需继续。
+2026-11-05：按用户明确批准的“原版协议本地适配”，接入 `reply`／`replace` 分流与原生选区替换。真实录音在不同外部应用中的完整验收仍需继续。下文保留该阶段来源和验证；联网配置后续已改为 Firecrawl / Tavily，当前行为见[网页功能记录](web-actions.md)与[逐模块复核](typeless-parity-review.md)。
 
 ## 原版可核对的行为
 
@@ -39,4 +39,4 @@
 - `python3 scripts/check_native_flow.py` 在独立临时原生窗口内替换中文与表情选区，AX 校验 `verified`，前后文本逐字一致，剪贴板恢复通过。仅操作生成的测试文本，不改用户文档。
 - 使用当前已配置润写模型，针对生成的非敏感例句检查“改写→replace”“询问含义→reply”“只读翻译→reply”，三项均通过。配置和凭据使用私有临时副本，不写正式历史、不录音、不保存输出文本。该检查与原生插入检查分开运行，不计作完整真实语音验收。
 
-后续已接入 `external` 网页跳转及四个站点的搜索结果页，见[网页功能记录](web-actions.md)，当前模型路由版本为 `ask-anything-2026-11-06.1`。答案卡联网检索和 `web_metadata` 来源引用现已接入：优先复用现有 DeepSeek 凭据调用 Search API，再由当前润写模型回答；Firecrawl 是可选的本地适配后端。两者均不是 Typeless 云端实现的直接复用。这些功能不等同于 SayRel 的系统应用启动命令。
+后续已接入 `external` 网页跳转及四个站点的搜索结果页，见[网页功能记录](web-actions.md)，当前模型路由版本为 `ask-anything-2026-11-06.1`。答案卡联网检索和 `web_metadata` 来源引用已接入；当前由独立配置的 Firecrawl / Tavily 检索，再由当前润写模型回答，旧 DeepSeek Search 已移除。这些检索适配不是 Typeless 云端实现的直接复用。这些功能不等同于 SayRel 的系统应用启动命令。

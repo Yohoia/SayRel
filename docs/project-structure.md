@@ -42,7 +42,7 @@
 | `native/` | Go 与 Swift 原生能力桥接、helper 构建脚本 |
 | `native/swift/` | 复用的原生实现；变更记入 `CHANGES.md` |
 
-`internal/websearch/websearch.go` 定义配置及分流；`deepseek.go`、`firecrawl.go` 保留各自协议；`transport.go` 统一请求边界、过滤、去重和 Unicode 长度限制。
+`internal/websearch/websearch.go` 定义配置及分流；`firecrawl.go`、`tavily.go` 保留各自协议；`transport.go` 统一请求边界、过滤、去重和 Unicode 长度限制。
 
 ## 素材与参考
 
@@ -50,7 +50,7 @@
 - `ui/hub/assets/`、`ui/hub/fonts/`：界面嵌入素材。首页背景及 Prompt 字体使用可读名称，原版哈希名保留在对应 Go 文件的注释中。
 - `internal/app/sounds/`：原版录音开始/结束提示音；源文件内容保持不变。
 - `resources/`：应用图标及打包资源；`resources/darwin/lib/` 是生成的 Swift dylib。
-- `Typeless/`：本地原版提取资源与分析，优先核对；不提交 Git。
+- `reference/Typeless/`：本地原版提取资源与分析，优先核对；不提交 Git。
 - SayRel 可读参考源码：`/Users/yohoia/Desktop/Yohoia/SayRel`。
 
 ## 文档、脚本与生成文件
@@ -65,9 +65,18 @@
 | `build/` | mygo 生成的应用与安装包，忽略提交 |
 | `resources/darwin/lib/` | 本机生成的 dylib，忽略提交 |
 
-不要把截图、检索资料或测试应用复制进源码目录。清理缓存前确认没有 Swift 编译任务运行；下次执行 `bash native/build.sh` 会重新生成模块缓存和 helper。不要把 `Typeless/` 参考资料、验收记录或正在使用的构建产物当作缓存删除。
+不要把截图、检索资料或测试应用复制进源码目录。清理缓存前确认没有 Swift 编译任务运行；下次执行 `bash native/build.sh` 会重新生成模块缓存和 helper。不要把 `reference/` 参考资料、验收记录或正在使用的构建产物当作缓存删除。
 
 仓库继续保留在普通本地目录，避免放到 Desktop / Documents 等 FileProvider 托管位置。
+
+## 开发与构建约定
+
+- UI 使用 mygo 原生组件，不使用 WebView；Go 通过 purego 加载 Swift helper 的 C ABI，保持 `CGO_ENABLED=0`。依赖版本以 `go.mod` 为准，原生接口变更见 `native/swift/CHANGES.md`。
+- 使用 `go tool mygo dev` / `go tool mygo build`；Go 缓存设为 `GOCACHE=/private/tmp/mygo-sayrel-gocache`。首次构建 helper 执行 `bash native/build.sh`，生成通用 dylib 后由 mygo 打包签名。
+- 原生回调内复制所需音频或字符串后尽快返回，不直接操作 UI；异步上下文请求复用回调并按请求 ID 分发，超时结果丢弃。不要照搬每次请求创建 purego 回调的方式。
+- 仓库放在普通本地目录，避免 FileProvider 的 FinderInfo 扩展属性干扰签名。当前构建产物为 `build/darwin-arm64/SayRel.app` 和 DMG；本地签名成功不代表正式公证或自动更新发布完成。
+- 正式应用通过 `sh scripts/launch_app.sh` 或 Finder 启动。直接执行包内二进制可能使 macOS 将麦克风授权归属终端或开发工具；不通过修改 TCC 数据库解决。
+- 日常检查和隔离探针见[脚本说明](../scripts/README.md)，当前范围见[逐模块复核](typeless-parity-review.md)，真实设备结果见[原生验收](native-acceptance.md)。
 
 ## 迁移验证（2026-11-06）
 

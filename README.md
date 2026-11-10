@@ -119,7 +119,7 @@ API 凭据与普通设置分开保存：使用 AES-256-GCM 加密后写入本地
 
 2026-11-07：保留当前本地词汇学习与确认入库流程，自动学习策略的后续完善待用户明确方案后再推进。表达风格学习尚未实现，F09 方案暂存为研究资料；当前规则、限制及其他参考 App 的实现证据见[自动学习核查](docs/reference-auto-learning-research.md)。
 
-首次使用引导与三种互动练习已接入，见 [M6 记录](./docs/m6-onboarding.md)。Ask anything 已加入回答/替换分流、选文原位改写和只读内容答案卡，见[对齐记录](./docs/ask-anything-alignment.md)；网页跳转、四站点搜索结果页，以及答案卡联网回答与来源引用已接入，见[网页功能记录](./docs/web-actions.md)。联网检索默认关闭，支持 Firecrawl 和 Tavily 独立配置、连接测试与默认服务选择。个性化统计、正式公证和自动更新发布链路尚未完成。发布工作暂缓，先按[功能对照清单](./docs/functional-parity-audit.md)补齐逻辑。功能接入、模拟协议测试和真实设备验收分别记录，详见[开发计划](./docs/development-plan.md)与[原生验收记录](./docs/native-acceptance.md)。
+首次使用引导与三种互动练习已接入，见 [M6 记录](./docs/m6-onboarding.md)。Ask anything 已加入回答/替换分流、选文原位改写和只读内容答案卡，见[对齐记录](./docs/ask-anything-alignment.md)；网页跳转、四站点搜索结果页，以及答案卡联网回答与来源引用已接入，见[网页功能记录](./docs/web-actions.md)。联网检索默认关闭，支持 Firecrawl 和 Tavily 独立配置、连接测试与默认服务选择。个性化统计、正式公证和自动更新发布链路尚未完成。发布工作暂缓，当前范围与差异以[Typeless 逐模块复核](./docs/typeless-parity-review.md)为准。功能接入、模拟协议测试和真实设备验收分别记录，实机结果见[原生验收记录](./docs/native-acceptance.md)。
 
 ### 参与开发
 
@@ -135,9 +135,9 @@ GOCACHE=/private/tmp/mygo-sayrel-gocache go test ./...
 
 | 进一步了解 | 文档 |
 | --- | --- |
-| 功能范围与剩余工作 | [开发计划](./docs/development-plan.md) |
+| 功能范围与剩余工作 | [Typeless 逐模块复核](./docs/typeless-parity-review.md) |
 | 页面、悬浮条与答案卡 | [Typeless UI 对齐记录](./docs/typeless-ui-alignment.md) |
-| 音频播放、导出和重试 | [历史音频](./docs/history-audio.md) |
+| 历史、音频导出和重试 | [逐模块复核：历史界面与重试](./docs/typeless-parity-review.md#逐模块结果) |
 | 字数、天数与热力图口径 | [首页统计](./docs/home-statistics.md) |
 | 本地编辑学习与候选确认 | [词典学习](./docs/dictionary-learning.md) |
 | 本地凭据与迁移行为 | [凭据存储](./docs/credentials.md) |

@@ -16,7 +16,7 @@
 | 使用指导 | M6 已开放三种练习，修复帮助入口的 overlay 层级；用户检查反馈无明显问题 | 界面与入口本轮验收通过，详见 [M6 记录](m6-onboarding.md) |
 | Ask anything 选文处理 | 当前模型三种分流检查通过；独立原生窗口内中文/表情选区替换 `verified`、前后文一致、剪贴板恢复 | 本地适配与原生替换已接入；不同外部应用的真实录音仍待验收，见[对齐记录](ask-anything-alignment.md) |
 | 外部应用回归准备 | 已生成非敏感测试语音和 TextEdit 测试文稿；临时签名程序确认原生层可用、辅助功能权限有效，但取样时系统前台仍为 Kero | 目标检查在模型请求及插入之前拦截；用户已选择跳过，本轮不计作跨应用验收通过，临时进程与私有凭据副本已清理 |
-| 网页功能 | 当前模型 7 项分流/目标检查通过，四站点搜索、URL 校验、取消、历史重试与打开失败反馈自动检查通过 | 已接入搜索结果页跳转，尚未接入答案卡联网检索与实时引用；见[网页功能记录](web-actions.md) |
+| 网页功能 | 当前模型 7 项分流/目标检查、搜索动作及失败反馈自动检查通过；后续 DeepSeek 公开查询联调与答案卡引用检查见下文 | 搜索结果页跳转、答案卡联网回答与来源引用已接入；不替代麦克风或外部应用验收，见[网页功能记录](web-actions.md) |
 
 记录只核对状态、模式和长度，不保存用户语音、识别文本或凭据。
 
@@ -88,9 +88,13 @@ GOCACHE=/private/tmp/mygo-sayrel-gocache go test -race ./... -count=1
 
 对照命令：`python3 scripts/check_answer_window.py --baseline-ref 339197e`。旧版在浮层覆盖场景为 `visible=true, onScreen=false, level=3`；修复后为 `onScreen=true, level=1001`。独立前台测试还捕获过仅提高层级时应用隐藏后未显示，补充跨应用前置后通过。本轮没有重新执行真实 Fn+Space 录音，也没有实测多显示器或全屏 Space 切换。
 
+## 2026-11-06：F06 无声音检测
+
+从已清理的早期功能清单保留验收结论：用户已在正式版确认无声音停止与提示、计时起点、历史记录及提示外观通过。实现依据为 Typeless `BHIm7wKJ.mjs` 的 recording_active 检测与 `so()` 提示：进入 active 1 秒后检测 5 秒，无声音时停止麦克风，不继续转写；长按及未收到首帧音频按原版分支跳过。自动回归见 `internal/recording/nospeech_test.go`、`internal/flow/nospeech_history_test.go`。此结论不扩展为设备切换或全部录音场景通过。
+
 ## 2026-11-06：F07 选文与页面上下文
 
-用户确认 Claude 已完成 F07 验收，本轮据此同步状态。实现包括提问模式选文补读、飞书选文字符处理、页面 URL、默认屏幕文字采集与内置采集黑名单，详见[功能对照清单](functional-parity-audit.md)。用户未转述逐项验收日志，因此不将此结论扩展为所有外部应用、浏览器与录音场景均通过。
+用户确认 Claude 已完成 F07 验收，本轮据此同步状态。实现包括提问模式选文补读、飞书选文字符处理、页面 URL、默认屏幕文字采集与内置采集黑名单，源码契约见 `reference/Typeless/analysis/deobfuscated/main.index.deobf.js` 的 `getSelectedText`、`audio_context`、内置 `Sp`，以及悬浮条初始化选文逻辑；当前行为见[逐模块复核](typeless-parity-review.md)。用户未转述逐项验收日志，因此不将此结论扩展为所有外部应用、浏览器与录音场景均通过。
 
 同步文档前的独立检查：`go test ./...`、`go vet ./...`、`python3 scripts/check_context_flow.py --build-only` 通过；最后一项仅编译探针。本轮没有重复启动实机探针、录音或模型请求。
 

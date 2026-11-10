@@ -4,7 +4,7 @@
 
 仓库：[platx-ai/Talk](https://github.com/platx-ai/Talk)。本报告固定到 main 提交 **`57b86ab8ef941661f597992a84982daea4aa9ed0`**，避免后续源码变化影响结论。读取了生产调用、编辑观察、模型提取、保存、后续应用、通知、设置及相关测试，也核查了维护者 issue 讨论。不是仅依据 README 推断功能。
 
-关联：[当前项目中文设计](chinese-dictionary-project-design.md)、[同类产品研究](auto-added-products-implementation-research.md)、[历史讨论及 Typeless 证据](auto-dictionary-solution-research.md)、[独立交叉核对](talk-auto-learning-crosscheck.md)。这些文档均不构成实施授权。
+关联：[当前项目中文设计](chinese-dictionary-project-design.md)、[同类产品研究](auto-added-products-implementation-research.md)、[历史讨论及 Typeless 证据](auto-dictionary-solution-research.md)。独立交叉核对的关键结论（结果来源校验、初始频次、强制纠正语义、测试跳过与断言边界）已包含在本文第 6–9 节，重复的补充文档已清理。这些文档均不构成实施授权。
 
 ## 1. 核心结论
 

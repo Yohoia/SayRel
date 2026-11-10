@@ -1,44 +1,47 @@
 # 开发文档
 
-## 进度与目录
+当前产品基准为 Typeless 2.10.0；首页布局、实时字幕、服务商功能和本地词典学习为用户保留的扩展。当前行为与差异统一从逐模块复核进入，实机结果单独查询。
 
-- [Typeless 逐模块复核](typeless-parity-review.md)：当前基准、用户保留例外、源码证据、修正及验证边界。
-- [早期功能对照清单](functional-parity-audit.md)：保留历史修复背景，当前实施以逐模块复核为准。
-- [开发计划](development-plan.md)：技术选型、里程碑与开发约定。
-- [项目目录说明](project-structure.md)：源码分工、素材来源、缓存和构建产物。
-- [检查脚本说明](../scripts/README.md)：自动检查、实机回归和模型联调命令。
+## 当前基准与开发
 
-## 功能实现
+- [Typeless 逐模块复核](typeless-parity-review.md)：产品范围、用户例外、源码证据、已实现行为及能力边界。
+- [项目目录说明](project-structure.md)：源码分工、原生桥接、素材来源、构建和生成文件约定。
+- [检查脚本说明](../scripts/README.md)：自动检查、原生探针和模型联调命令。
+- [原生验收记录](native-acceptance.md)：实际设备、独立原生探针和用户确认的验收范围。
 
-- [Typeless UI 对齐](typeless-ui-alignment.md)
+主要功能已接入；跨应用插入、有效语音翻译、设备切换、长录音、全屏与多屏等场景仍按原生验收记录继续确认。正式公证、发布源和自动更新发布链路尚未完成。静态源码核对、模拟协议和 UI 截图不能替代实机验收。
+
+## 功能说明与源码依据
+
+这些文档保留模块特有的行为、数据口径、源码来源和验证方法；实现完成后仍作为维护资料。较早的阶段描述与当前基准冲突时，以逐模块复核及用户后续决定为准。
+
+- [Typeless UI 对齐](typeless-ui-alignment.md)：控件、悬浮条、答案卡和界面修正记录。
 - [引导与互动练习](m6-onboarding.md)
-- [Ask anything](ask-anything-alignment.md)
+- [Ask anything 选文处理](ask-anything-alignment.md)
 - [网页动作与联网回答](web-actions.md)
-- [历史音频早期实现记录](history-audio.md)：当前只保留原版下载和音频重试入口，已移除额外的列表内播放器。
 - [首页统计](home-statistics.md)
-- [本地词典学习与候选确认](dictionary-learning.md)：用户授权扩展，已重新接入；当前策略保留，后续优化待用户明确方案。
+- [本地词典学习与候选确认](dictionary-learning.md)
+- [本地凭据存储](credentials.md)
 
-## 暂存研究
+历史列表、音频导出、音频重试和保留清理已统一记录在[逐模块复核](typeless-parity-review.md)中；当前没有额外的列表内播放器或重新润写入口。
 
-以下资料保留研究背景，当前不按其新增学习策略或手动写作偏好。实时字幕和服务商功能属于用户明确保留的扩展。
+## 待讨论的自动学习研究
 
-- [当前自动学习策略与参考产品核查](reference-auto-learning-research.md)：本地词汇学习规则、限制，以及 Typeless、Wispr Flow、闪电说和 OpenTypeless 的源码证据。
-- [自动词典学习技术方案](auto-dictionary-solution-research.md)：Typeless 官方描述与客户端证据、中文候选提取、语义审查、用户确认及后续识别验证建议；仅为调研，尚未实施。
-- [同类产品自动词典学习实现调研](auto-added-products-implementation-research.md)：VoiceInk、TypeWhisper、SaidDone 等产品的官方文档、固定提交源码与证据边界；外部机制仅供讨论，不能直接作为项目修改依据。
-- [中文自动词典学习项目设计](chinese-dictionary-project-design.md)：结合当前 Go/Swift、学习 Manager、服务商和词典 UI 的适配建议；讨论稿，未实施。
-- [Talk 自动热词学习源码深读](talk-auto-learning-source-review.md)：固定提交核查中文 LLM 提取、编辑捕获、直接入库及后续应用，说明 SayRel 可借鉴部分与可靠性缺口；附[独立交叉核对](talk-auto-learning-crosscheck.md)，仅研究。
-- [LiquidType 编辑学习与中文边界](liquidtype-auto-learning-source-review.md)：核查锚点/光标追踪、目标词与字符差异校验、撤销抑制，实跑纯函数检查未合并中文补词 PR；另附 [Jev 快速通道专项](liquidtype-jev-source-review.md)。仅研究，未接入产品。
+2026-11-07 用户决定保留当前词汇学习策略，后续优化待找到合适方案再推进。下列研究尚未接入产品，不是当前开发排期，也不授权增加手动风格、润写等级、自定义 prompt 或规则管理功能。
+
+- [当前策略与参考产品核查](reference-auto-learning-research.md)：先了解当前实现、限制及 Typeless 等产品的证据边界。
+- [自动词典学习技术方案](auto-dictionary-solution-research.md)：Typeless 官方描述、中文提取与语义审查建议，含用户此前讨论原文。
+- [同类产品实现调研](auto-added-products-implementation-research.md)：VoiceInk、TypeWhisper、SaidDone 等产品的固定源码与文档依据。
+- [中文词典学习项目设计](chinese-dictionary-project-design.md)：结合当前 Go/Swift 链路的适配建议与待决定事项。
+- [Talk 自动热词学习](talk-auto-learning-source-review.md)：中文语义提取、编辑捕获、保存、应用和测试边界；已包含交叉核对结论。
+- [LiquidType 编辑学习与中文边界](liquidtype-auto-learning-source-review.md)
+- [LiquidType Jev 快速通道](liquidtype-jev-source-review.md)
 - [F09 表达偏好学习调研](f09-preference-learning-research.md)
 - [F09 四款产品源码对照](f09-four-app-source-research.md)
-- [F09 方案](f09-implementation-spec.md)
-- [F09 核对记录](f09-implementation-readiness.md)
-- [F09 早期提案](f09-personalization-plan.md)
+- [F09 暂存方案 v1.1](f09-implementation-spec.md)：已吸收早期提案与实施前核对，不代表当前接口或已批准方案。
 
-2026-11-07 用户决定先保存当前代码，自动学习的后续完善待找到合适方案后再推进。F09 文档统一作为暂存研究，不代表当前开发排期或已实现功能。
+## 其他技术研究
 
-## 数据与验收
+- [闪电说网页搜索实现](shandianshuo-web-search.md)：独立工具调用、搜索协议和正文处理研究，供后续技术比较。
 
-- [本地凭据存储](credentials.md)
-- [原生验收记录](native-acceptance.md)
-
-当前差异以逐模块复核为入口；是否通过实机测试，以原生验收记录为准。
+2026-11-10 文档清理：删除被当前逐模块复核替代的早期开发计划、功能清单与历史播放器记录；删除已收敛的 F09 早期提案、实施前核对，以及重复的 Talk 交叉核对。保留有独立来源、维护价值或尚未决定的研究，旧版本可从 Git 历史查询。
