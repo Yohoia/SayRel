@@ -57,7 +57,7 @@ func (a *App) homePageV2(c *ui.Context, p palette) {
 	root.Children(func() {
 		// Keep the CSS 54px title box; compensate the glyph position only.
 		ui.Box(c).Height(homeTitleLine).Children(func() {
-			hubText(c, "说话，不要打字").Absolute().Top(homeTitleNudge).Left(0).
+			hubText(c, "随时随地大小说").Absolute().Top(homeTitleNudge).Left(0).
 				Font("Prompt").FontWeight(500).FontSize(homeTitleSize).
 				FixedLineHeight(homeTitleLine).TextColor(p.textPrimary)
 		})
@@ -83,7 +83,6 @@ func (a *App) homePageV2(c *ui.Context, p palette) {
 						hubText(c, "洞察").Font("Prompt").FontSize(24).FixedLineHeight(28).FontWeight(500).TextColor(p.textTertiary)
 						a.homeInsightTiles(c, p)
 						a.homeActivityPanel(c, p, leftWidth-24)
-						a.homePersonalCard(c, p)
 					}
 				})
 			ui.Box(c).Width(columnGap).Shrink(0)
@@ -93,9 +92,7 @@ func (a *App) homePageV2(c *ui.Context, p palette) {
 					a.homeStatsRail(c, p)
 				} else {
 					a.homeShortcutRail(c, p)
-					if pillButton(c, p, "home-use-cases", "热门使用案例", false).Clicked() {
-						c.OpenURL("https://typeless.com/use-cases")
-					}
+					a.homeUseCases(c, p)
 				}
 			})
 		})

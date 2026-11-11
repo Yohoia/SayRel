@@ -39,32 +39,41 @@ func init() {
 type homeUseCase struct{ key, name, description, url, application string }
 
 var homeUseCaseData = []homeUseCase{
-	{"gmail", "Gmail", "将口述的想法转化为精致、格式良好的邮件，听起来像你。", "https://mail.google.com/", ""},
-	{"slack", "Slack", "分享清晰的团队更新，不打断你的思路。", "https://app.slack.com/", "Slack"},
-	{"chatgpt", "ChatGPT", "说出你的提示，快速获得更好的答案。", "https://chat.openai.com/", "ChatGPT"},
-	{"google_docs", "Google Docs", "将口述的想法转化为清晰、结构化的写作。", "https://docs.google.com/", ""},
-	{"whatsapp", "WhatsApp", "将快速的想法转化为自然的消息，听起来像你。", "https://web.whatsapp.com/", "WhatsApp"},
+	{"codex", "Codex", "说出开发需求，让想法变成代码。", "https://chatgpt.com/codex", "Codex"},
 	{"claude", "Claude", "头脑风暴并完善复杂的想法，无需打字。", "https://claude.ai/", "Claude"},
-	{"notion", "Notion", "捕捉想法并将其组织成清晰的笔记。", "https://www.notion.so/", "Notion"},
-	{"line", "Line", "将快速的想法转化为更丰富、随时可发送的消息。", "https://line.me/", "LINE"},
-	{"gemini", "Gemini", "通过说话进行头脑风暴、提问并获得答案。", "https://gemini.google.com/", "Gemini"}}
+	{"notion", "Notion", "捕捉想法并将其组织成清晰的笔记。", "https://www.notion.so/", "Notion"}}
 
 func (a *App) homeUseCases(c *ui.Context, p palette) {
 	ui.Column(c).FillWidth().Gap(12).Children(func() {
 		hubText(c, "热门使用案例").FontSize(16).FixedLineHeight(20).FontWeight(590).TextColor(p.textPrimary)
-		ui.Grid(c).Columns(3).Gap(12).Children(func() {
+		columns := 1
+		if a.homeNewUser {
+			columns = 3
+		}
+		ui.Grid(c).FillWidth().Columns(columns).Gap(12).Children(func() {
 			for _, item := range homeUseCaseData {
-				b := ui.ButtonBase(c.Key("use-case-" + item.key)).Column().MinWidth(0).MinHeight(160).Padding(16).Gap(8).Radius(20).Background(p.backgroundTopLayer).Label(item.name)
-				if b.Hovered() {
-					b.Background(p.fillHover)
+				b := ui.ButtonBase(c.Key("use-case-"+item.key)).Column().FillWidth().MinWidth(0).MinHeight(96).Padding(12).Gap(8).Radius(20).Border(1, p.borderThin).Background(p.backgroundTopLayer).Label(item.name)
+				active := b.Hovered() || b.Focused()
+				if active {
+					b.Background(p.fillHover.Over(p.backgroundTopLayer))
 				}
 				b.Children(func() {
-					if icon := useCaseSVG[item.key]; icon != nil {
-						ui.Icon(c, icon).Size(32, 32).TextColor(p.textPrimary)
-					} else {
-						ui.Box(c).Size(32, 32).Draw(func(painter *ui.Painter, r ui.Rect) { painter.Image(useCaseImages[item.key], r, ui.Contain) })
-					}
-					hubText(c, item.name).FontSize(14).FixedLineHeight(16).FontWeight(590).TextColor(p.textPrimary).MaxLines(1)
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+						key := item.key
+						if key == "codex" {
+							key = "chatgpt" // Existing OpenAI mark, shared by the Codex entry.
+						}
+						if icon := useCaseSVG[key]; icon != nil {
+							ui.Icon(c, icon).Size(24, 24).Shrink(0).TextColor(p.textPrimary)
+						} else {
+							ui.Box(c).Size(24, 24).Shrink(0).Draw(func(painter *ui.Painter, r ui.Rect) { painter.Image(useCaseImages[key], r, ui.Contain) })
+						}
+						hubText(c, item.name).Grow(1).FontSize(14).FixedLineHeight(16).FontWeight(590).TextColor(p.textPrimary).MaxLines(1)
+						ui.Box(c).Size(24, 24).Shrink(0).Radius(999).Background(p.fillHover).
+							Opacity(b.AnimateTo("arrow", boolOpacity(active), homeHoverAnimation)).Center().Children(func() {
+							ui.Icon(c, referenceIcons["mic-chevron"]).Size(16, 16).TextColor(p.textPrimary)
+						})
+					})
 					hubText(c, item.description).FontSize(12).FixedLineHeight(18).TextColor(p.textSecondary).Wrap()
 				})
 				if b.Clicked() {
@@ -74,11 +83,6 @@ func (a *App) homeUseCases(c *ui.Context, p palette) {
 						c.OpenURL(item.url)
 					}
 				}
-			}
-		})
-		ui.Row(c).Justify(ui.Center).Children(func() {
-			if pillButton(c, p, "use-cases-all", "查看全部", false).Clicked() {
-				c.OpenURL("https://typeless.com/use-cases")
 			}
 		})
 	})
@@ -108,25 +112,6 @@ func (a *App) homeInsightTiles(c *ui.Context, p palette) {
 				hubText(c, tile.label).FontSize(14).FixedLineHeight(16).TextColor(p.textTertiary).Wrap()
 			})
 		}
-	})
-}
-
-// Lj1: unknown server data uses the original -- / placeholder state.
-func (a *App) homePersonalCard(c *ui.Context, p palette) {
-	ui.Row(c).FillWidth().Height(242).Padding(16).Radius(20).Gap(16).Justify(ui.SpaceBetween).Background(p.backgroundTopLayer).Children(func() {
-		ui.Column(c).Width(221).Shrink(0).Gap(16).Children(func() {
-			ui.Column(c).Gap(8).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, referenceIcons["personal"]).Size(24, 24).Padding(4).Radius(8).Background(p.fillContainerThin).TextColor(p.textTertiary)
-					hubText(c, "--").FontSize(24).FixedLineHeight(28).FontWeight(590).TextColor(p.textTertiary)
-				})
-				hubText(c, "个性化").FontSize(14).FixedLineHeight(16).TextColor(p.textTertiary)
-			})
-			if pillButton(c, p, "home-personal-report", "查看报告", false).Clicked() {
-				a.OpenMenu(MenuPersonal)
-			}
-		})
-		ui.Box(c).Size(210, 210).Draw(func(painter *ui.Painter, r ui.Rect) { drawPersonalPlaceholder(painter, r, p) })
 	})
 }
 

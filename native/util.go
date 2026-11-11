@@ -9,17 +9,17 @@ var utilOnce sync.Once
 var utilErr error
 
 var (
-	utilFreeString             func(*byte)
-	utilCheckAccessibility     func(prompt int32) int32
-	utilDeviceIsLidOpen        func() int32
-	utilDeviceIsLidOpenAsync   func(id int32, cb uintptr)
-	utilGetDeviceID            func() *byte
-	utilGetAudioDevicesJSON    func() *byte
-	utilGetAudioDevicesAsync   func(id int32, cb uintptr)
-	utilIsAudioMuted           func() int32
-	utilMuteAudio              func() int32
-	utilUnmuteAudio            func() int32
-	utilLaunchApplication      func(name string) int32
+	utilFreeString           func(*byte)
+	utilCheckAccessibility   func(prompt int32) int32
+	utilDeviceIsLidOpen      func() int32
+	utilDeviceIsLidOpenAsync func(id int32, cb uintptr)
+	utilGetDeviceID          func() *byte
+	utilGetAudioDevicesJSON  func() *byte
+	utilGetAudioDevicesAsync func(id int32, cb uintptr)
+	utilIsAudioMuted         func() int32
+	utilMuteAudio            func() int32
+	utilUnmuteAudio          func() int32
+	utilLaunchApplication    func(name string) int32
 )
 
 var utilHub = newStringRequestHub()

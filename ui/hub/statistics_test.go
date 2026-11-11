@@ -99,12 +99,12 @@ func TestInsightsNavigationAndScreenshots(t *testing.T) {
 		tt.SetDark(dark)
 		tt.Advance(time.Second)
 		// ey1: insight tiles and activity left, compact shortcuts right.
-		for _, label := range []string{"洞察", "个性化", "查看报告", "说话，不要打字", "活跃天数", "当前连续天数", "最长连续天数", "口述", "翻译", "问任何问题", "12.3K", "1", "小时", "14", "分钟", "167", "每分钟字数"} {
+		for _, label := range []string{"洞察", "随时随地大小说", "活跃天数", "当前连续天数", "最长连续天数", "口述", "翻译", "问任何问题", "12.3K", "1", "小时", "14", "分钟", "167", "每分钟字数"} {
 			if !tt.HasText(label) {
 				t.Errorf("home missing %q", label)
 			}
 		}
-		for _, label := range []string{"Gmail", "杂乱的想法 → 清晰的文字"} {
+		for _, label := range []string{"Gmail", "杂乱的想法 → 清晰的文字", "个性化", "查看报告"} {
 			if tt.HasText(label) {
 				t.Errorf("home must not show %q", label)
 			}
@@ -142,7 +142,7 @@ func TestInsightsNavigationAndScreenshots(t *testing.T) {
 		tt.SetSize(1080, 750)
 		tt.SetLocale("en")
 		tt.Advance(time.Second)
-		if !tt.HasText("Active days") || !tt.HasText("words") || !tt.HasText("WPM") {
+		if !tt.HasText("Active days") || !tt.HasText("words") || !tt.HasText("WPM") || !tt.HasText("Say Real thing everywhere") {
 			t.Fatal("English statistics not localized")
 		}
 		save(t, os.Getenv("SAYREL_SHOTS"), "insights-en-"+mode, tt)
@@ -153,7 +153,7 @@ func TestInsightsNavigationAndScreenshots(t *testing.T) {
 		if footer != after {
 			t.Fatal("statistics scrolling moved fixed footer")
 		}
-		// Both the homepage report and the modal menu open personalization.
+		// Personalization stays available through Settings after removing its home card.
 		a.SetRoute(RouteHistory)
 		a.OpenMenu(MenuSettings)
 		tt.Frame()
@@ -312,13 +312,13 @@ func TestHomeNewUserUsesAccountStateInsteadOfHistory(t *testing.T) {
 	tt := ui.NewTester(a.View, 1080, 750)
 	tt.SetLocale("zh-CN")
 	tt.Advance(time.Second)
-	if !tt.HasText("Gmail") || !tt.HasText("热门使用案例") || tt.HasText("洞察") {
+	if !tt.HasText("Codex") || !tt.HasText("热门使用案例") || tt.HasText("洞察") {
 		t.Fatal("new account layout does not match gy1")
 	}
-	if err := tt.Click("Slack"); err != nil {
+	if err := tt.Click("Claude"); err != nil {
 		t.Fatal(err)
 	}
-	if launched != "Slack https://app.slack.com/" {
+	if launched != "Claude https://claude.ai/" {
 		t.Fatalf("launch=%q", launched)
 	}
 	save(t, os.Getenv("SAYREL_SHOTS"), "home-new-user", tt)

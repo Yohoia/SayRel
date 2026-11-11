@@ -73,7 +73,7 @@ func TestHomeLayoutAndActions(t *testing.T) {
 			tester.SetLocale("zh-CN")
 			tester.SetDark(dark)
 			tester.Advance(300 * time.Millisecond)
-			for _, label := range []string{"说话，不要打字", "口述", "翻译", "问任何问题", "Left Shift", "Space", "活跃天数", "当前连续天数", "最长连续天数", "更少", "更多", "六月", "十月"} {
+			for _, label := range []string{"随时随地大小说", "口述", "翻译", "问任何问题", "Left Shift", "Space", "活跃天数", "当前连续天数", "最长连续天数", "更少", "更多", "六月", "十月"} {
 				if !tester.HasText(label) {
 					t.Errorf("missing %q", label)
 				}
@@ -81,6 +81,11 @@ func TestHomeLayoutAndActions(t *testing.T) {
 			for _, label := range []string{"Gmail", "查看全部", "使用当前设置重新润写"} {
 				if tester.HasText(label) {
 					t.Errorf("home must not show %q", label)
+				}
+			}
+			for _, label := range []string{"Codex", "Claude", "Notion"} {
+				if !tester.HasText(label) {
+					t.Errorf("missing use-case card %q", label)
 				}
 			}
 			// Typeless has_more_before is false with no history: Earlier
@@ -91,19 +96,40 @@ func TestHomeLayoutAndActions(t *testing.T) {
 				}
 			}
 			save(t, os.Getenv("SAYREL_SHOTS"), "home-empty-heatmap-"+mode, tester)
-			if err := tester.Click("检查更新"); err != nil {
+			if err := tester.Click("v0.1.0"); err != nil {
 				t.Fatal(err)
 			}
 			if updates != 1 {
 				t.Errorf("updates = %d", updates)
 			}
 			footer, _ := tester.Find("v0.1.0")
+			settings, ok := tester.Find("设置")
+			if !ok || settings.X >= footer.X {
+				t.Fatal("settings must appear left of the version", settings, footer)
+			}
+			launched := ""
+			app.SetOnLaunchHomeApp(func(name, url string) { launched = name + " " + url })
+			for _, item := range homeUseCaseData {
+				if err := tester.Click(item.name); err != nil {
+					t.Fatal(err)
+				}
+				if launched != item.application+" "+item.url {
+					t.Fatal("wrong use-case destination", launched)
+				}
+			}
+			r, _ := tester.Find("Codex")
+			tester.Move(r.X+5, r.Y+5)
+			tester.Advance(200 * time.Millisecond)
+			save(t, os.Getenv("SAYREL_SHOTS"), "home-cards-hover-"+mode, tester)
 			tester.Scroll(600, 500, 0, 500)
 			tester.Advance(300 * time.Millisecond)
 			after, _ := tester.Find("v0.1.0")
 			if after != footer {
 				t.Errorf("footer moved on scroll: %+v -> %+v", footer, after)
 			}
+			tester.Move(after.X+5, after.Y+5)
+			tester.Advance(200 * time.Millisecond)
+			save(t, os.Getenv("SAYREL_SHOTS"), "home-version-hover-"+mode, tester)
 
 		})
 	}

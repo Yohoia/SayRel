@@ -98,12 +98,13 @@ func (a *App) navItem(c *ui.Context, p palette, route Route, label string, icon 
 	}
 }
 
-// bottomMenu places the version, update icon and settings on one line.
+// The user-selected footer puts Settings first and the update action on version.
 func (a *App) bottomMenu(c *ui.Context, p palette) {
 	ui.Box(c).Height(1).Background(p.borderThin).Margin(2, 0)
 	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-		a.versionFooter(c, p)
 		a.iconButton(c, p, "settings", "设置", referenceIcons["settings"], func() { a.OpenMenu(MenuSettings) })
+		ui.Box(c).Grow(1)
+		a.versionFooter(c, p)
 	})
 }
 
@@ -159,21 +160,17 @@ func (a *App) homePage(c *ui.Context, p palette) {
 // versionFooter retains Jj1 typography and action in the fixed sidebar footer.
 // Its placement follows the user's override, rather than the home stats rail.
 func (a *App) versionFooter(c *ui.Context, p palette) {
-	ui.Row(c).Grow(1).AlignItems(ui.Center).Gap(4).Children(func() {
-		hubText(c, "v"+a.version).FontSize(12).FixedLineHeight(18).FontWeight(400).MaxLines(1).
-			TextColor(p.textTertiary)
-		button := ui.ButtonBase(c.Key("icon-check-updates")).Size(12, 18).Padding(0).Center().
-			Label(localized(c, "检查更新")).Tooltip(localized(c, "检查更新"))
-		color := p.textTertiary
-		if button.Hovered() {
-			color = p.textSecondary
-		}
-		button.Children(func() {
-			// Match the 18px text line and its optical center at this font size.
-			ui.Icon(c, referenceIcons["shortcut-reset"]).Size(12, 12).Translate(0, .5).TextColor(color)
-		})
-		if button.Clicked() && a.onCheckUpdates != nil {
-			a.onCheckUpdates()
-		}
+	button := ui.ButtonBase(c.Key("version-check-updates")).MinHeight(32).Padding(0, 6).Radius(iconButtonRadius).Center().
+		Label("v" + a.version).Tooltip(localized(c, "检查更新"))
+	color := p.textTertiary
+	if button.Hovered() || button.Focused() {
+		color = p.textPrimary
+		button.Background(p.fillHover)
+	}
+	button.Children(func() {
+		hubText(c, "v"+a.version).FontSize(12).FixedLineHeight(18).FontWeight(400).MaxLines(1).TextColor(color)
 	})
+	if button.Clicked() && a.onCheckUpdates != nil {
+		a.onCheckUpdates()
+	}
 }

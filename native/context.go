@@ -9,10 +9,10 @@ var contextOnce sync.Once
 var contextErr error
 
 var (
-	ctxGetFocusedAppInfo       func(id int32, cb uintptr)
-	ctxGetFocusedElementInfo   func(id int32, cb uintptr)
-	ctxGetRelatedContent       func(id int32, cb uintptr)
-	ctxGetVisibleText          func(id int32, cb uintptr)
+	ctxGetFocusedAppInfo        func(id int32, cb uintptr)
+	ctxGetFocusedElementInfo    func(id int32, cb uintptr)
+	ctxGetRelatedContent        func(id int32, cb uintptr)
+	ctxGetVisibleText           func(id int32, cb uintptr)
 	ctxSetEnhancedUserInterface func(enabled int32) int32
 )
 
