@@ -4,6 +4,8 @@
 
 <h1 align="center">SayRel</h1>
 
+<p align="center"><a href="https://sayrel.yohoia.cn">https://sayrel.yohoia.cn</a></p>
+
 <p align="center"><strong>随时随地大小说</strong><br>Say Real thing everywhere<br>在 macOS 上口述、翻译、提问，把说出的想法写进正在使用的应用。</p>
 
 <p align="center">Go · mygo 原生界面 · Swift 原生能力 · 自选模型服务</p>
