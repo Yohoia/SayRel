@@ -1,0 +1,39 @@
+.ask-demo .ss-stage { overflow: hidden; border-radius: 18px; background: transparent; }
+.ask-window { position: absolute; inset: 25px 42px auto; height: 260px; overflow: hidden; border: 1px solid rgba(37, 37, 33, .1); border-radius: 13px; background: rgba(255, 255, 255, .96); box-shadow: 0 12px 28px rgba(33, 33, 30, .08); color: #292925; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+.ask-window-toolbar { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 13px; border-bottom: 1px solid #eeece9; color: #77736e; font-size: 11px; }
+.ask-window-toolbar i { width: 7px; height: 7px; border-radius: 50%; background: #d5d2ce; }
+.ask-window-toolbar span { margin-left: 6px; }
+.ask-thread { padding: 16px 22px; }
+.ask-question { display: flex; align-items: flex-start; gap: 10px; opacity: 0; transform: translateY(5px); transition: opacity .3s ease, transform .3s ease; }
+.ask-question[data-visible] { opacity: 1; transform: none; }
+.ask-question > span, .ask-response-mark { display: flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: #eeedea; color: #55534d; font-size: 10px; }
+.ask-question p { margin: 2px 0 0; font-size: 12px; line-height: 18px; }
+.ask-response { display: flex; gap: 10px; margin-top: 14px; opacity: 0; transform: translateY(6px); transition: opacity .45s ease, transform .45s ease; }
+.ask-response[data-visible] { opacity: 1; transform: none; }
+.ask-response-mark { background: #262521; color: white; font-weight: 600; }
+.ask-response p { margin: 1px 0 7px; font-size: 12px; line-height: 18px; }
+.ask-response-actions { display: flex; gap: 7px; margin-top: 10px; color: #77736e; font-size: 10px; }
+.ask-response-actions span { padding: 4px 8px; border: 1px solid #e8e6e3; border-radius: 5px; }
+.ask-thinking { display: flex; align-items: center; gap: 7px; margin: 22px 0 0 32px; color: #77736e; font-size: 11px; opacity: 0; transition: opacity .2s ease; }
+.ask-thinking[data-visible] { opacity: 1; }
+.ask-thinking-dot { width: 6px; height: 6px; border-radius: 50%; background: #828079; animation: ask-pulse 1s ease-in-out infinite alternate; }
+.ask-floating-stack { position: absolute; inset: 0; z-index: 35; pointer-events: none; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; letter-spacing: normal; transform: translateY(-15px); }
+.ask-transcript { bottom: 104px; justify-content: center; text-align: center; }
+.ask-floating-stack .hw-capsule { bottom: 48px; }
+.ask-capsule[data-state="dictating"] { width: 92px; }
+.ask-capsule .hw-progress { z-index: 0; }
+.ask-capsule .hw-wave, .ask-capsule .hw-thinking { z-index: 1; }
+.ask-capsule .hw-wave span { flex: none; width: 2px; height: 4px; border-radius: 1px; background: #fff; animation: hw-wave 760ms ease-in-out infinite; }
+.ask-capsule .hw-progress[data-open] span { animation: hw-progress 1s linear both; }
+.ask-shortcut { position: absolute; bottom: 54px; left: calc(50% + 64px); display: flex; align-items: center; gap: 4px; color: #676660; font-size: 10px; white-space: nowrap; opacity: 0; transform: translateY(4px); visibility: hidden; transition: opacity .2s ease, transform .2s ease, visibility .2s; }
+.ask-shortcut[data-open] { opacity: 1; transform: none; visibility: visible; }
+.ask-shortcut kbd { display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 5px; border: 1px solid rgba(34, 34, 31, .14); border-radius: 5px; background: rgba(255, 255, 255, .8); color: #3f3e39; font: 10px -apple-system, BlinkMacSystemFont, sans-serif; }
+.ask-shortcut b { color: #929088; font-size: 10px; font-weight: 400; }
+.ask-demo .ss-stage[data-layout="compact"] .ask-window { inset: 12px 10px auto; height: 215px; }
+.ask-demo .ss-stage[data-layout="compact"] .ask-thread { padding: 12px; }
+.ask-demo .ss-stage[data-layout="compact"] .ask-response p { font-size: 10px; line-height: 15px; }
+.ask-demo .ss-stage[data-layout="compact"] .ask-transcript { bottom: 104px; }
+.ask-demo .ss-stage[data-layout="compact"] .hw-capsule { bottom: 48px; }
+.ask-demo .ss-stage[data-layout="compact"] .ask-shortcut { bottom: 54px; left: calc(50% + 54px); }
+@keyframes ask-pulse { to { opacity: .35; transform: scale(.8); } }
+@media (prefers-reduced-motion: reduce) { .ask-demo *, .ask-demo *::before, .ask-demo *::after { animation: none; transition: none; } }

@@ -16,3 +16,8 @@ __pycache__/
 
 # Web research cache
 /.firecrawl/
+
+# Local dependencies and generated build artifacts
+/node_modules/
+/out/
+/resources/lib/

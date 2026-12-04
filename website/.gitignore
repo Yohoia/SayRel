@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Next.js build and static export
+.next/
+out/
+build/
+
+# TypeScript and tool caches
+*.tsbuildinfo
+.cache/
+.turbo/
+
+# Local environment and logs
+.env
+.env.*
+!.env.example
+*.log
+npm-debug.log*
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Local visual verification output
+/shots/
+
+# Local design-tool state and generated decision artifacts
+/.impeccable/
+/.taste-skill/
+.vercel
