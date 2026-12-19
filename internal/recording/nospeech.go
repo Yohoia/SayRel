@@ -36,6 +36,19 @@ import (
 // AudioContext runs at $t = 0x3e80 (16 kHz), the same rate as our PCM.
 const noSpeechWindowSamples = 2048
 
+// previewSpeechSamplesRequired prevents a single startup spike from opening
+// the live-caption gate. The native recorder delivers 2048 samples at 16 kHz,
+// so a normal speech block satisfies this when the first 128 ms audio block
+// arrives from the native recorder.
+const previewSpeechSamplesRequired = 1024
+
+// previewSpeechRMS is deliberately stricter than soundInWindow. The latter
+// mirrors Typeless's microphone-presence detector and treats one quantized
+// sample as sound. Live captions need a speech-like energy level instead, or
+// an idle microphone's noise floor can make an ASR provider's speculative
+// first word visible.
+const previewSpeechRMS = 0.015
+
 // NoSpeechMessage is the Typeless alert description for this error
 // (floating_bar__alert__microphone_access_denied__description).
 const NoSpeechMessage = "Please check if your microphone is muted or try a different microphone."
@@ -186,4 +199,25 @@ func soundInWindow(samples []float32) bool {
 		}
 	}
 	return false
+}
+
+// previewSpeechInWindow detects meaningful audio energy for the optional live
+// caption. Subtracting the mean rejects a constant device offset, then RMS
+// avoids opening the gate on a single noisy sample.
+func previewSpeechInWindow(samples []float32) bool {
+	if len(samples) == 0 {
+		return false
+	}
+	var mean float64
+	for _, x := range samples {
+		mean += float64(x)
+	}
+	mean /= float64(len(samples))
+	var energy float64
+	for _, x := range samples {
+		delta := float64(x) - mean
+		energy += delta * delta
+	}
+	rms := math.Sqrt(energy / float64(len(samples)))
+	return rms >= previewSpeechRMS
 }

@@ -183,8 +183,11 @@ type Session struct {
 	// audio that arrives after its analyser is connected.
 	samples int
 	// previewHasSound is session-local and only gates the optional live
-	// caption. It uses the existing sound detector, not semantic speech/VAD.
-	previewHasSound bool
+	// caption. It becomes true only after a meaningful amount of audio energy
+	// is observed, so provider speculation during microphone startup or on
+	// device noise is not shown as a caption.
+	previewHasSound      bool
+	previewSpeechSamples int
 
 	stopCh   chan struct{}
 	stopOnce sync.Once
@@ -744,8 +747,17 @@ func (m *Machine) PushPCM(chunk []float32, sessionID string) {
 	}
 	s.Frames = append(s.Frames, chunk)
 	s.samples += len(chunk)
-	if !s.previewHasSound && soundInWindow(chunk) {
-		s.previewHasSound = true
+	if !s.previewHasSound {
+		if previewSpeechInWindow(chunk) {
+			s.previewSpeechSamples += len(chunk)
+		} else {
+			// Do not carry isolated noise across chunks. A real utterance must
+			// contribute enough energy within one or more adjacent audio blocks.
+			s.previewSpeechSamples = 0
+		}
+		if s.previewSpeechSamples >= previewSpeechSamplesRequired {
+			s.previewHasSound = true
+		}
 	}
 	live := s.Live
 	m.mu.Unlock()

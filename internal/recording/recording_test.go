@@ -287,7 +287,7 @@ func TestOnPartialRoutesLivePartials(t *testing.T) {
 	unsub := m.OnPartial(func(sessionID, text string) {
 		received <- [2]string{sessionID, text}
 	})
-	m.PushPCM([]float32{.1, -.1}, id)
+	m.PushPCM(previewSpeechChunk(), id)
 
 	live.partials <- "你好"
 	live.partials <- "你好世界"
@@ -322,7 +322,20 @@ func TestSilentSessionDoesNotDisplayProviderWords(t *testing.T) {
 	if len(seen) != 0 {
 		t.Fatalf("silent recording displayed provider words: %q", seen)
 	}
-	m.PushPCM([]float32{.1, -.1}, id)
+	noise := make([]float32, 2048)
+	for i := range noise {
+		if i%2 == 0 {
+			noise[i] = .006
+		} else {
+			noise[i] = -.006
+		}
+	}
+	m.PushPCM(noise, id)
+	m.emitPartial(id, "启动噪声")
+	if len(seen) != 0 {
+		t.Fatalf("microphone noise displayed provider words: %q", seen)
+	}
+	m.PushPCM(previewSpeechChunk(), id)
 	m.emitPartial(id, "本轮语音")
 	m.PushPCM(make([]float32, 2048), id)
 	m.emitPartial(id, "本轮语音，停顿后修正")
@@ -338,6 +351,18 @@ func TestSilentSessionDoesNotDisplayProviderWords(t *testing.T) {
 	}
 }
 
+func previewSpeechChunk() []float32 {
+	chunk := make([]float32, 2048)
+	for i := range chunk {
+		if i%2 == 0 {
+			chunk[i] = .08
+		} else {
+			chunk[i] = -.08
+		}
+	}
+	return chunk
+}
+
 func TestLatePartialsCannotReachAnotherOrStoppedSession(t *testing.T) {
 	m := newMachine(&fakeHandler{})
 	defer m.Cancel()
@@ -346,7 +371,7 @@ func TestLatePartialsCannotReachAnotherOrStoppedSession(t *testing.T) {
 	m.Cancel()
 	current := m.Start(ModeVoiceTranscript, true)
 	m.MarkStreaming()
-	m.PushPCM([]float32{.1, -.1}, current)
+	m.PushPCM(previewSpeechChunk(), current)
 	var seen []string
 	m.OnPartial(func(_ string, text string) { seen = append(seen, text) })
 	drain := func(id, text string) { ch := make(chan string, 1); ch <- text; close(ch); m.forwardPartials(id, ch) }
