@@ -59,6 +59,16 @@ func deliverResult(result *recording.Result, generation uint64, current func() u
 		}
 		return
 	}
+	// A native voice dictation may have been accepted by the target while its
+	// accessibility value is temporarily unreadable. The insertion service
+	// records this as unverified so it can be diagnosed in history. Showing the
+	// answer card here is misleading because the dictated text is already in
+	// the target field and the card invites a duplicate copy. Ask/answer flows
+	// keep their card behavior below, and clipboard fallback remains visible.
+	if result.Mode == recording.ModeVoiceTranscript &&
+		result.Delivery == string(insertion.DeliveryUnverified) {
+		return
+	}
 	if (result.Delivery == string(insertion.DeliveryCard) || result.Delivery == string(insertion.DeliveryClipboard) || result.Delivery == string(insertion.DeliveryUnverified)) && actions.answer != nil {
 		actions.answer(answer)
 	}

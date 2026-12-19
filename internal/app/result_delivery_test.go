@@ -34,6 +34,39 @@ func TestClipboardAndUnverifiedResultsAreVisible(t *testing.T) {
 	}
 }
 
+func TestVoiceDictationUnverifiedDoesNotOpenAnswerCard(t *testing.T) {
+	shown := 0
+	deliverResult(&recording.Result{
+		Mode:     recording.ModeVoiceTranscript,
+		Delivery: string(insertion.DeliveryUnverified),
+		Refined:  "已经插入的文字",
+		Insertion: &insertion.Outcome{
+			Method:       insertion.MethodNative,
+			Verification: insertion.VerificationUnknown,
+			Error:        "unreadable-input",
+		},
+	}, 1, func() uint64 { return 1 }, resultActions{
+		answer: func(hub.AnswerPayload) { shown++ },
+	})
+	if shown != 0 {
+		t.Fatal("unverified voice dictation opened an answer card")
+	}
+}
+
+func TestAskUnverifiedStillOpensAnswerCard(t *testing.T) {
+	shown := 0
+	deliverResult(&recording.Result{
+		Mode:     recording.ModeAskAnything,
+		Delivery: string(insertion.DeliveryUnverified),
+		Refined:  "回答",
+	}, 1, func() uint64 { return 1 }, resultActions{
+		answer: func(hub.AnswerPayload) { shown++ },
+	})
+	if shown != 1 {
+		t.Fatal("ask result lost its answer card")
+	}
+}
+
 func TestAnswerDeliveryPreservesWebMetadata(t *testing.T) {
 	metadata := &grounding.Metadata{Chunks: []grounding.Chunk{{Web: &grounding.Web{URI: "https://example.org/source"}}}}
 	result := &recording.Result{Delivery: "card", Refined: "Answer", WebMetadata: metadata}
