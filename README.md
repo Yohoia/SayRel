@@ -121,7 +121,7 @@ API 凭据与普通设置分开保存：使用 AES-256-GCM 加密后写入本地
 
 2026-11-10：按用户选择接入 LiquidType 0.2.0 模型热词学习，明确启用后使用当前润写模型分析口述编辑并自动入库，旧规则和候选模式已替换。来源、使用和验证见[学习适配](docs/liquidtype-learning-implementation.md)。表达风格学习尚未实现，F09 方案继续暂存研究。
 
-首次使用引导与三种互动练习已接入，见 [M6 记录](./docs/m6-onboarding.md)。Ask anything 已加入回答/替换分流、选文原位改写和只读内容答案卡，见[对齐记录](./docs/ask-anything-alignment.md)；网页跳转、四站点搜索结果页，以及答案卡联网回答与来源引用已接入，见[网页功能记录](./docs/web-actions.md)。联网检索默认关闭，支持 Firecrawl 和 Tavily 独立配置、连接测试与默认服务选择。个性化统计、正式公证和自动更新发布链路尚未完成。发布工作暂缓，当前范围与差异以[Typeless 逐模块复核](./docs/typeless-parity-review.md)为准。功能接入、模拟协议测试和真实设备验收分别记录，实机结果见[原生验收记录](./docs/native-acceptance.md)。
+首次使用引导与三种互动练习已接入，见 [M6 记录](./docs/m6-onboarding.md)。Ask anything 已加入回答/替换分流、选文原位改写和只读内容答案卡，见[对齐记录](./docs/ask-anything-alignment.md)；网页跳转、四站点搜索结果页，以及答案卡联网回答与来源引用已接入，见[网页功能记录](./docs/web-actions.md)。联网检索默认关闭，支持 Firecrawl 和 Tavily 独立配置、连接测试与默认服务选择。已接入 [GitHub 自动更新与发布流程](docs/updates.md)，正式公证和线上升级尚待验证。个性化统计仍在开发中，当前范围与差异以[Typeless 逐模块复核](./docs/typeless-parity-review.md)为准。功能接入、模拟协议测试和真实设备验收分别记录，实机结果见[原生验收记录](./docs/native-acceptance.md)。
 
 ### 参与开发
 

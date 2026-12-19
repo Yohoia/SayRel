@@ -39,7 +39,7 @@
 | 手动词典和 CSV | `hub:164885–166460` 的词典网格、分类/搜索/选择；`main:19768–19861` CSV | 保留三列词汇、分类、搜索、编辑、批量删除、CSV 预览。修正存储端也使用 100 UTF-16 单位上限；CSV 维持 5 MiB、3000 个唯一词、单列、BOM/空行/过长项处理。按用户后续授权改用模型自动学习与撤销拒绝；网格、搜索和手动词条行为保持当前实现。 |
 | 自动词典学习和个性化 | `main:18670–18735` `/user/traits`；`shared:8174+` `/user/personal_stats`、`personal_auto_style_on`；`hub` 的 `Ex1/HP` | 原版收到服务端 auto_add_dictionary 才显示自动添加通知；分类、权重和表达学习算法不可见。当前无此云服务；旧候选/确认模式已替换，按用户选择接入 LiquidType 0.2.0 的独立模型提词及编辑校验，自动保存目标词并支持通知撤销与持久拒绝。模型模式默认关闭，学习完成后的词条供后续口述 ASR 与润写使用。它不是原版云端算法；个性化统计继续无数据呈现，F09 手动风格/规则提案不接入，不伪造百分比。 |
 | 首次设置与功能导览 | `JIU9bOLS.mjs` 权限/麦克风/快捷键；`hub:168746–168872` `bH1/wH1/TH1`；`controls:3988–4130` 示例 | 保留无账户的设置适配和独立三功能导览。补回 Ask 的“描述并起草”场景，四例顺序为起草/改写/只读选文/快速问答与动作；改用完整内置示例与日语反向翻译，移除自行改写的中文示例。云端示例配置不可得时按原版英文 fallback，不冒充原版在线中文配置。练习不写历史或录音文件。 |
-| 关于、帮助、菜单与更新 | `hub` 的 `T51/k51`；`main` 窗口生命周期和更新模块 | 保留非账户设置页和帮助布局，版本说明链接随当前语言变化；法律链接明确标注为 Typeless 文档。单实例、Dock 激活和关闭隐藏保留。托盘四项、品牌、隐藏滚动条和顶部胶囊 toast 沿用已确认本地外壳。SayRel 的发布源/公证更新未配置，检查更新不等同接入 Typeless 更新服务。 |
+| 关于、帮助、菜单与更新 | `hub` 的 `T51/k51`；`main` 窗口生命周期和更新模块 | 保留非账户设置页和帮助布局，版本说明链接随当前语言变化；法律链接明确标注为 Typeless 文档。单实例、Dock 激活和关闭隐藏保留。托盘四项、品牌、隐藏滚动条和顶部胶囊 toast 沿用已确认本地外壳。SayRel 使用自有 GitHub Releases 和 MyGo 签名更新，详见文末。 |
 | 服务商、凭据与原生桥接 | 用户授权扩展；原版仅可验证 native ABI、采样和上下文契约 | 服务商/搜索页、原协议及本地加密凭据完整保留，原版没有对应第三方配置界面。凭据仍为本地加密 SQLite+独立密钥及旧钥匙串迁移，不改成 Typeless 登录凭据。新增 LiquidType 纯文本 Swift helper，原输入/音频 ABI 未改，未将有签名的参考 App dylib 替换进应用。macOS 13 下限与 purego/AVAudioEngine/Go Opus 属运行时差异。 |
 
 ### 2026-11-10：首页案例与版本入口细节
@@ -106,3 +106,11 @@
 ### 原输入框观察的后续对齐
 
 按用户要求增加独立 LearningInputHelper：保留原 AX 对象、读取切走前最后修改、可缺光标、20,000 UTF-16 上限；插入验证仍走原严格接口。继续保留组词/密码保护，未移植独立浏览器 AssistiveMode。用户确认保留不限 80 词的 SQLite 策略；识别热词权重/预算只做[评估](hotword-application-evaluation.md)，本轮未调整。
+
+## 自动更新（SayRel 0.1.1 本地适配）
+
+原有复核定位为 main 更新模块和 Hub 的 T51/k51。本次工作区未包含 `reference/Typeless/analysis/` 和对应 2.10.0 源码，无法重新核实原版时序或云端协议。本次沿用已有 UI 和回调，首页布局及保留扩展无改动。
+
+核对了 `internal/app/lifecycle.go` 的 native.Plugin、`app.go` 与 `app_platform.go` 的手动检查入口，以及 MyGo v0.7.4 的 `plugins/updater/updater.go`、`updater.go` 和 `cmd/mygo/updates.go`。启动约 10 秒和持续运行每 24 小时检查、跳过和自动下载偏好均来自 MyGo。新增 GitHub 源、更新公钥、版本说明和[发布脚本](updates.md)。
+
+验证通过：`go test ./...`、MyGo updater 插件和 internal/update 测试、MyGo TestUpdater 系列、本地 arm64 临时签名构建。检查了包内更新源、公钥和 codesign，使用 CryptoKit 独立验证更新包签名并确认修改一个字节后验证失败。未新增 UI 截图，未做 Developer ID 公证、GitHub 草稿上传或线上安装重启实机验收。

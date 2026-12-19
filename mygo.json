@@ -2,7 +2,7 @@
   "name": "SayRel",
   "slug": "sayrel",
   "identifier": "com.sayrel.app",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "out": "build",
   "macos": {
     "icon": "resources/icon.icns",
@@ -12,5 +12,10 @@
     },
     "signingIdentity": "SayRel Local Signing",
     "entitlements": "sayrel.entitlements"
+  },
+  "updates": {
+    "github": "Yohoia/SayRel",
+    "publicKey": "uc4yTmPzmpe1k9T+3unSHGqLYrGe/FhwmkQ7goIRYEU=",
+    "deltas": 0
   }
 }

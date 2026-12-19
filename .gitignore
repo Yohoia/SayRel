@@ -21,3 +21,6 @@ __pycache__/
 /node_modules/
 /out/
 /resources/lib/
+
+# MyGo update signing keys
+mygo-update.key
