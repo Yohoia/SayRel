@@ -708,7 +708,7 @@ func (m *Machine) emitPartial(sessionID, text string) {
 	// The optional preview also waits for sound from this session: provider
 	// hypotheses received before audio or on digital silence are not captions.
 	m.mu.Lock()
-	active := m.session != nil && m.session.ID == sessionID && !m.session.Stopped && m.session.ctx.Err() == nil && m.session.previewHasSound
+	active := m.session != nil && m.session.ID == sessionID && !m.session.Stopped && m.session.ctx.Err() == nil && previewReady(m.session) && m.session.previewHasSound
 	m.mu.Unlock()
 	if !active {
 		return
@@ -747,7 +747,7 @@ func (m *Machine) PushPCM(chunk []float32, sessionID string) {
 	}
 	s.Frames = append(s.Frames, chunk)
 	s.samples += len(chunk)
-	if !s.previewHasSound {
+	if !s.previewHasSound && previewReady(s) {
 		if previewSpeechInWindow(chunk) {
 			s.previewSpeechSamples += len(chunk)
 		} else {
@@ -764,6 +764,17 @@ func (m *Machine) PushPCM(chunk []float32, sessionID string) {
 	if live != nil {
 		live.PushPCM(chunk)
 	}
+}
+
+// previewWarmupDuration covers the record-start feedback sound. The audio
+// engine is opened before that sound is played, so its tail can be present in
+// the first PCM block and provoke a provider's speculative partial. Capture is
+// retained for final transcription, but it cannot open or publish the live
+// caption during this warmup window.
+const previewWarmupDuration = 500 * time.Millisecond
+
+func previewReady(s *Session) bool {
+	return s == nil || s.StartedAt.IsZero() || time.Since(s.StartedAt) >= previewWarmupDuration
 }
 
 // MarkStopped mirrors markStopped: the renderer acknowledges the microphone

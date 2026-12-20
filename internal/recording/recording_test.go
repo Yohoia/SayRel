@@ -282,6 +282,7 @@ func TestOnPartialRoutesLivePartials(t *testing.T) {
 	m := newMachine(h)
 	id := m.start(ModeVoiceTranscript, false)
 	m.MarkStreaming()
+	allowPreviewForTest(m)
 
 	received := make(chan [2]string, 4)
 	unsub := m.OnPartial(func(sessionID, text string) {
@@ -335,6 +336,7 @@ func TestSilentSessionDoesNotDisplayProviderWords(t *testing.T) {
 	if len(seen) != 0 {
 		t.Fatalf("microphone noise displayed provider words: %q", seen)
 	}
+	allowPreviewForTest(m)
 	m.PushPCM(previewSpeechChunk(), id)
 	m.emitPartial(id, "本轮语音")
 	m.PushPCM(make([]float32, 2048), id)
@@ -348,6 +350,29 @@ func TestSilentSessionDoesNotDisplayProviderWords(t *testing.T) {
 	m.emitPartial(next, "不是")
 	if len(seen) != 2 {
 		t.Fatal("previous recording's audio opened the next silent preview", seen)
+	}
+}
+
+func TestPreviewWarmupSuppressesStartFeedback(t *testing.T) {
+	m := newMachine(&fakeHandler{})
+	defer m.Cancel()
+	id := m.Start(ModeVoiceTranscript, true)
+	m.MarkStreaming()
+	var seen []string
+	m.OnPartial(func(_ string, text string) { seen = append(seen, text) })
+	// The record-start sound is captured after the microphone opens. Even if
+	// it is loud enough to satisfy the energy gate, it must not become a live
+	// caption during the warmup window.
+	m.PushPCM(previewSpeechChunk(), id)
+	m.emitPartial(id, "启动提示音")
+	if len(seen) != 0 {
+		t.Fatalf("start feedback leaked into live caption: %q", seen)
+	}
+	allowPreviewForTest(m)
+	m.PushPCM(previewSpeechChunk(), id)
+	m.emitPartial(id, "真正语音")
+	if len(seen) != 1 || seen[0] != "真正语音" {
+		t.Fatalf("speech after warmup was suppressed: %q", seen)
 	}
 }
 
@@ -368,9 +393,11 @@ func TestLatePartialsCannotReachAnotherOrStoppedSession(t *testing.T) {
 	defer m.Cancel()
 	old := m.Start(ModeVoiceTranscript, true)
 	m.MarkStreaming()
+	allowPreviewForTest(m)
 	m.Cancel()
 	current := m.Start(ModeVoiceTranscript, true)
 	m.MarkStreaming()
+	allowPreviewForTest(m)
 	m.PushPCM(previewSpeechChunk(), current)
 	var seen []string
 	m.OnPartial(func(_ string, text string) { seen = append(seen, text) })
@@ -388,6 +415,14 @@ func TestLatePartialsCannotReachAnotherOrStoppedSession(t *testing.T) {
 	if len(seen) != 1 {
 		t.Fatal("partial after microphone stop was displayed")
 	}
+}
+
+func allowPreviewForTest(m *Machine) {
+	m.mu.Lock()
+	if m.session != nil {
+		m.session.StartedAt = time.Now().Add(-previewWarmupDuration)
+	}
+	m.mu.Unlock()
 }
 
 func TestCountdownPublishesTimeoutState(t *testing.T) {
