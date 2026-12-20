@@ -188,6 +188,7 @@ type Session struct {
 	// device noise is not shown as a caption.
 	previewHasSound      bool
 	previewSpeechSamples int
+	previewWarmupUntil   time.Time
 
 	stopCh   chan struct{}
 	stopOnce sync.Once
@@ -630,6 +631,11 @@ func (m *Machine) MarkStreaming() {
 		return
 	}
 	s.StartedAt = time.Now()
+	// BeginLive may take time to establish its connection. Start with a
+	// conservative window here so partials produced during that transition do
+	// not open the caption gate. The controller re-arms it immediately before
+	// playing the record-start feedback sound.
+	s.previewWarmupUntil = time.Now().Add(previewWarmupDuration)
 	handler := m.handler
 	m.mu.Unlock()
 
@@ -648,6 +654,21 @@ func (m *Machine) MarkStreaming() {
 		m.state.Context.IsStartingMicrophone = false
 	}
 	m.mu.Unlock()
+}
+
+// ArmPreviewWarmup starts the live-caption warmup immediately before the
+// record-start feedback is played. It is separate from microphone capture so
+// a slow realtime connection cannot consume the entire feedback-protection
+// window before the sound starts.
+func (m *Machine) ArmPreviewWarmup() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.session == nil || m.session.Stopped {
+		return
+	}
+	m.session.previewWarmupUntil = time.Now().Add(previewWarmupDuration)
+	m.session.previewHasSound = false
+	m.session.previewSpeechSamples = 0
 }
 
 // OnPartial mirrors broadcast('recording-machine:partial'): each live partial
@@ -774,7 +795,7 @@ func (m *Machine) PushPCM(chunk []float32, sessionID string) {
 const previewWarmupDuration = 500 * time.Millisecond
 
 func previewReady(s *Session) bool {
-	return s == nil || s.StartedAt.IsZero() || time.Since(s.StartedAt) >= previewWarmupDuration
+	return s == nil || s.previewWarmupUntil.IsZero() || !time.Now().Before(s.previewWarmupUntil)
 }
 
 // MarkStopped mirrors markStopped: the renderer acknowledges the microphone

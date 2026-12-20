@@ -421,6 +421,7 @@ func allowPreviewForTest(m *Machine) {
 	m.mu.Lock()
 	if m.session != nil {
 		m.session.StartedAt = time.Now().Add(-previewWarmupDuration)
+		m.session.previewWarmupUntil = time.Now().Add(-previewWarmupDuration)
 	}
 	m.mu.Unlock()
 }
