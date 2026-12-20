@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"testing"
 	"time"
 )
@@ -66,23 +65,6 @@ func TestShortcutChordUpgradeKeepsAudioAndSwitchesMode(t *testing.T) {
 	if m.State().Phase != PhaseError || m.session != nil {
 		t.Fatal("mode upgrade bypassed provider setup check")
 	}
-}
-
-type fakeLive struct {
-	partials chan string
-	result   chan LiveOutcome
-	once     sync.Once
-}
-
-func (l *fakeLive) PushPCM([]float32)          {}
-func (l *fakeLive) Finish()                    {}
-func (l *fakeLive) Partials() <-chan string    { return l.partials }
-func (l *fakeLive) Result() <-chan LiveOutcome { return l.result }
-func (l *fakeLive) Abort() {
-	l.once.Do(func() {
-		close(l.partials)
-		close(l.result)
-	})
 }
 
 func await(t *testing.T, ch <-chan Completion) Completion {
@@ -274,156 +256,6 @@ func TestStartIssueEntersError(t *testing.T) {
 	if s := m.State(); s.Phase != PhaseError || s.Context.Issue == nil {
 		t.Fatalf("state = %+v, want error with issue", m.State())
 	}
-}
-
-func TestOnPartialRoutesLivePartials(t *testing.T) {
-	live := &fakeLive{partials: make(chan string, 4), result: make(chan LiveOutcome, 1)}
-	h := &fakeHandler{beginLive: func(*Session) LiveSession { return live }}
-	m := newMachine(h)
-	id := m.start(ModeVoiceTranscript, false)
-	m.MarkStreaming()
-	allowPreviewForTest(m)
-
-	received := make(chan [2]string, 4)
-	unsub := m.OnPartial(func(sessionID, text string) {
-		received <- [2]string{sessionID, text}
-	})
-	m.PushPCM(previewSpeechChunk(), id)
-
-	live.partials <- "你好"
-	live.partials <- "你好世界"
-
-	for i, want := range []string{"你好", "你好世界"} {
-		select {
-		case got := <-received:
-			if got[0] != id || got[1] != want {
-				t.Fatalf("partial %d = %q/%q, want %q/%q", i, got[0], got[1], id, want)
-			}
-		case <-time.After(time.Second):
-			t.Fatalf("timed out waiting for partial %d", i)
-		}
-	}
-
-	unsub()
-	m.Cancel()
-}
-
-func TestSilentSessionDoesNotDisplayProviderWords(t *testing.T) {
-	m := newMachine(&fakeHandler{})
-	defer m.Cancel()
-	id := m.Start(ModeVoiceTranscript, true)
-	m.MarkStreaming()
-	var seen []string
-	m.OnPartial(func(_ string, text string) { seen = append(seen, text) })
-	// A provider may return a speculative transcript before any microphone
-	// audio or after receiving only digital silence. Neither is live speech.
-	m.emitPartial(id, "不是")
-	m.PushPCM(make([]float32, 2048), id)
-	m.emitPartial(id, "不是")
-	if len(seen) != 0 {
-		t.Fatalf("silent recording displayed provider words: %q", seen)
-	}
-	noise := make([]float32, 2048)
-	for i := range noise {
-		if i%2 == 0 {
-			noise[i] = .006
-		} else {
-			noise[i] = -.006
-		}
-	}
-	m.PushPCM(noise, id)
-	m.emitPartial(id, "启动噪声")
-	if len(seen) != 0 {
-		t.Fatalf("microphone noise displayed provider words: %q", seen)
-	}
-	allowPreviewForTest(m)
-	m.PushPCM(previewSpeechChunk(), id)
-	m.emitPartial(id, "本轮语音")
-	m.PushPCM(make([]float32, 2048), id)
-	m.emitPartial(id, "本轮语音，停顿后修正")
-	if len(seen) != 2 || seen[0] != "本轮语音" || seen[1] != "本轮语音，停顿后修正" {
-		t.Fatal("speech or corrections after a pause were suppressed", seen)
-	}
-	m.Cancel()
-	next := m.Start(ModeVoiceTranscript, true)
-	m.MarkStreaming()
-	m.emitPartial(next, "不是")
-	if len(seen) != 2 {
-		t.Fatal("previous recording's audio opened the next silent preview", seen)
-	}
-}
-
-func TestPreviewWarmupSuppressesStartFeedback(t *testing.T) {
-	m := newMachine(&fakeHandler{})
-	defer m.Cancel()
-	id := m.Start(ModeVoiceTranscript, true)
-	m.MarkStreaming()
-	var seen []string
-	m.OnPartial(func(_ string, text string) { seen = append(seen, text) })
-	// The record-start sound is captured after the microphone opens. Even if
-	// it is loud enough to satisfy the energy gate, it must not become a live
-	// caption during the warmup window.
-	m.PushPCM(previewSpeechChunk(), id)
-	m.emitPartial(id, "启动提示音")
-	if len(seen) != 0 {
-		t.Fatalf("start feedback leaked into live caption: %q", seen)
-	}
-	allowPreviewForTest(m)
-	m.PushPCM(previewSpeechChunk(), id)
-	m.emitPartial(id, "真正语音")
-	if len(seen) != 1 || seen[0] != "真正语音" {
-		t.Fatalf("speech after warmup was suppressed: %q", seen)
-	}
-}
-
-func previewSpeechChunk() []float32 {
-	chunk := make([]float32, 2048)
-	for i := range chunk {
-		if i%2 == 0 {
-			chunk[i] = .08
-		} else {
-			chunk[i] = -.08
-		}
-	}
-	return chunk
-}
-
-func TestLatePartialsCannotReachAnotherOrStoppedSession(t *testing.T) {
-	m := newMachine(&fakeHandler{})
-	defer m.Cancel()
-	old := m.Start(ModeVoiceTranscript, true)
-	m.MarkStreaming()
-	allowPreviewForTest(m)
-	m.Cancel()
-	current := m.Start(ModeVoiceTranscript, true)
-	m.MarkStreaming()
-	allowPreviewForTest(m)
-	m.PushPCM(previewSpeechChunk(), current)
-	var seen []string
-	m.OnPartial(func(_ string, text string) { seen = append(seen, text) })
-	drain := func(id, text string) { ch := make(chan string, 1); ch <- text; close(ch); m.forwardPartials(id, ch) }
-	drain(old, "late previous session")
-	if len(seen) != 0 {
-		t.Fatal("previous session partial reached the active session")
-	}
-	drain(current, "current session")
-	if len(seen) != 1 || seen[0] != "current session" {
-		t.Fatal("current partial lost")
-	}
-	m.MarkStopped(current)
-	drain(current, "after stop")
-	if len(seen) != 1 {
-		t.Fatal("partial after microphone stop was displayed")
-	}
-}
-
-func allowPreviewForTest(m *Machine) {
-	m.mu.Lock()
-	if m.session != nil {
-		m.session.StartedAt = time.Now().Add(-previewWarmupDuration)
-		m.session.previewWarmupUntil = time.Now().Add(-previewWarmupDuration)
-	}
-	m.mu.Unlock()
 }
 
 func TestCountdownPublishesTimeoutState(t *testing.T) {

@@ -58,9 +58,6 @@ var (
 	longPressBackground = ui.RGBA(29, 26, 26, 1)
 	longPressForeground = ui.RGBA(242, 241, 240, 1)
 
-	// Live transcript text (restyled for the dark floating bar).
-	transcriptForeground = ui.RGBA(242, 241, 240, 1)
-
 	// Alert type icons.
 	infoIcon    = ui.Hex("#658aff")
 	errorIcon   = ui.Hex("#ea4d00")

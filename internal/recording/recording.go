@@ -151,9 +151,6 @@ type LiveSession interface {
 	PushPCM(chunk []float32)
 	Finish()
 	Abort()
-	// Partials delivers live partial transcripts as they arrive. It returns
-	// nil when the transport does not stream partials.
-	Partials() <-chan string
 	// Result delivers the final live transcription exactly once.
 	Result() <-chan LiveOutcome
 }
@@ -182,13 +179,6 @@ type Session struct {
 	// samples counts every PCM sample pushed, so detection can see only the
 	// audio that arrives after its analyser is connected.
 	samples int
-	// previewHasSound is session-local and only gates the optional live
-	// caption. It becomes true only after a meaningful amount of audio energy
-	// is observed, so provider speculation during microphone startup or on
-	// device noise is not shown as a caption.
-	previewHasSound      bool
-	previewSpeechSamples int
-	previewWarmupUntil   time.Time
 
 	stopCh   chan struct{}
 	stopOnce sync.Once
@@ -299,10 +289,6 @@ type Machine struct {
 	countdownDone   chan struct{}
 	noSpeechDone    chan struct{}
 
-	partialMu        sync.Mutex
-	partialSeq       int
-	partialListeners []partialListener
-
 	stateMu        sync.Mutex
 	stateSeq       int
 	stateListeners []stateListener
@@ -311,12 +297,6 @@ type Machine struct {
 type retainedRefinement struct {
 	id    string
 	input Input
-}
-
-// partialListener is one registered partial-transcript subscriber.
-type partialListener struct {
-	id int
-	fn func(sessionID, text string)
 }
 
 // stateListener is one registered state subscriber.
@@ -631,11 +611,6 @@ func (m *Machine) MarkStreaming() {
 		return
 	}
 	s.StartedAt = time.Now()
-	// BeginLive may take time to establish its connection. Start with a
-	// conservative window here so partials produced during that transition do
-	// not open the caption gate. The controller re-arms it immediately before
-	// playing the record-start feedback sound.
-	s.previewWarmupUntil = time.Now().Add(previewWarmupDuration)
 	handler := m.handler
 	m.mu.Unlock()
 
@@ -648,48 +623,11 @@ func (m *Machine) MarkStreaming() {
 			for _, chunk := range s.Frames {
 				live.PushPCM(chunk)
 			}
-			go m.forwardPartials(s.ID, live.Partials())
 		}
 		m.state.Phase = PhaseRecording
 		m.state.Context.IsStartingMicrophone = false
 	}
 	m.mu.Unlock()
-}
-
-// ArmPreviewWarmup starts the live-caption warmup immediately before the
-// record-start feedback is played. It is separate from microphone capture so
-// a slow realtime connection cannot consume the entire feedback-protection
-// window before the sound starts.
-func (m *Machine) ArmPreviewWarmup() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.session == nil || m.session.Stopped {
-		return
-	}
-	m.session.previewWarmupUntil = time.Now().Add(previewWarmupDuration)
-	m.session.previewHasSound = false
-	m.session.previewSpeechSamples = 0
-}
-
-// OnPartial mirrors broadcast('recording-machine:partial'): each live partial
-// transcript is forwarded with the owning session id. The returned function
-// unsubscribes the listener.
-func (m *Machine) OnPartial(fn func(sessionID, text string)) (unsubscribe func()) {
-	m.partialMu.Lock()
-	m.partialSeq++
-	id := m.partialSeq
-	m.partialListeners = append(m.partialListeners, partialListener{id: id, fn: fn})
-	m.partialMu.Unlock()
-	return func() {
-		m.partialMu.Lock()
-		defer m.partialMu.Unlock()
-		for i, l := range m.partialListeners {
-			if l.id == id {
-				m.partialListeners = append(m.partialListeners[:i], m.partialListeners[i+1:]...)
-				return
-			}
-		}
-	}
 }
 
 // OnState subscribes to lifecycle and countdown snapshots. Notifications run
@@ -722,35 +660,6 @@ func (m *Machine) emitState() {
 	}
 }
 
-func (m *Machine) emitPartial(sessionID, text string) {
-	// SayRel beginAsr drops partials after the owning session is replaced,
-	// cancelled or stopped. A closed provider channel may still have buffered
-	// values, so Abort/close alone does not provide this guarantee.
-	// The optional preview also waits for sound from this session: provider
-	// hypotheses received before audio or on digital silence are not captions.
-	m.mu.Lock()
-	active := m.session != nil && m.session.ID == sessionID && !m.session.Stopped && m.session.ctx.Err() == nil && previewReady(m.session) && m.session.previewHasSound
-	m.mu.Unlock()
-	if !active {
-		return
-	}
-	m.partialMu.Lock()
-	listeners := append([]partialListener(nil), m.partialListeners...)
-	m.partialMu.Unlock()
-	for _, l := range listeners {
-		l.fn(sessionID, text)
-	}
-}
-
-func (m *Machine) forwardPartials(sessionID string, partials <-chan string) {
-	if partials == nil {
-		return
-	}
-	for text := range partials {
-		m.emitPartial(sessionID, text)
-	}
-}
-
 // PushPCM appends audio frames during starting/recording/finishing and
 // forwards them to the live session. Stale or stopped sessions are ignored,
 // exactly like the original pushPcm.
@@ -768,34 +677,11 @@ func (m *Machine) PushPCM(chunk []float32, sessionID string) {
 	}
 	s.Frames = append(s.Frames, chunk)
 	s.samples += len(chunk)
-	if !s.previewHasSound && previewReady(s) {
-		if previewSpeechInWindow(chunk) {
-			s.previewSpeechSamples += len(chunk)
-		} else {
-			// Do not carry isolated noise across chunks. A real utterance must
-			// contribute enough energy within one or more adjacent audio blocks.
-			s.previewSpeechSamples = 0
-		}
-		if s.previewSpeechSamples >= previewSpeechSamplesRequired {
-			s.previewHasSound = true
-		}
-	}
 	live := s.Live
 	m.mu.Unlock()
 	if live != nil {
 		live.PushPCM(chunk)
 	}
-}
-
-// previewWarmupDuration covers the record-start feedback sound. The audio
-// engine is opened before that sound is played, so its tail can be present in
-// the first PCM block and provoke a provider's speculative partial. Capture is
-// retained for final transcription, but it cannot open or publish the live
-// caption during this warmup window.
-const previewWarmupDuration = 500 * time.Millisecond
-
-func previewReady(s *Session) bool {
-	return s == nil || s.previewWarmupUntil.IsZero() || !time.Now().Before(s.previewWarmupUntil)
 }
 
 // MarkStopped mirrors markStopped: the renderer acknowledges the microphone

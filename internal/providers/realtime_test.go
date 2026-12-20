@@ -256,7 +256,7 @@ func TestLiveSession(t *testing.T) {
 	defer server.Close()
 
 	session := newQwenSession("qwen3-asr-flash-realtime", TranscriptionRequest{}, false)
-	live := openRealtimeTransport(context.Background(), "ws"+server.URL[4:]+"/api-ws/v1/realtime", map[string]string{}, session, 16000, 16000, false, "qwen", nil, nil)
+	live := openRealtimeTransport(context.Background(), "ws"+server.URL[4:]+"/api-ws/v1/realtime", map[string]string{}, session, 16000, 16000, false, "qwen", nil)
 	live.PushPCM([]float32{0.1, -0.1, 0.2, -0.2})
 	live.Finish()
 

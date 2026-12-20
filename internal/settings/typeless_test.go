@@ -10,7 +10,7 @@ import (
 
 func TestTypelessDefaultsAndRemovedWritingSettings(t *testing.T) {
 	d := Defaults()
-	if !d.LaunchAtLogin || !d.ShowLiveTranscript || d.AutoDetectLanguage || len(d.TranslationTargetLanguages) != 0 || d.TranslationTargetLanguage != "" || d.AudioRetentionDays != 0 {
+	if !d.LaunchAtLogin || d.AutoDetectLanguage || len(d.TranslationTargetLanguages) != 0 || d.TranslationTargetLanguage != "" || d.AudioRetentionDays != 0 {
 		t.Fatalf("defaults differ from Typeless: %+v", d)
 	}
 	path := filepath.Join(t.TempDir(), "settings.json")

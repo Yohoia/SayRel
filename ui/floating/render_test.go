@@ -12,14 +12,11 @@ import (
 
 func TestTypelessFloatingStates(t *testing.T) {
 	for _, status := range []Status{StatusIdleHidden, StatusHover, StatusStartingMicrophone, StatusRecording, StatusHandsFree, StatusRecordingDictating, StatusHandsFreeDictating, StatusLongPressing, StatusError} {
-		b := &Bar{Status: status, Partial: "This extra transcript must stay hidden", Progress: 80, ShowHoverTip: true, Shortcuts: [3]string{"Fn", "Fn+Shift", "Fn+Space"}, Issue: &Issue{Kind: IssueProviderSetup}}
+		b := &Bar{Status: status, Progress: 80, ShowHoverTip: true, Shortcuts: [3]string{"Fn", "Fn+Shift", "Fn+Space"}, Issue: &Issue{Kind: IssueProviderSetup}}
 		tt := ui.NewTester(b.View, 750, 500)
 		tt.SetLocale("zh-CN")
 		tt.Advance(time.Second)
 		tt.Frame()
-		if tt.HasText(b.Partial) {
-			t.Fatal("SayRel-only transcript visible")
-		}
 		if status == StatusLongPressing && (!tt.HasText("Fn") || !tt.HasText("翻译") || !tt.HasText("问任何问题")) {
 			t.Fatal("shortcut rows missing")
 		}

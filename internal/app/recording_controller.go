@@ -119,9 +119,6 @@ func (rc *recordingController) startMode(mode recording.Mode, handsFree bool) {
 	rc.machine.MarkStreaming()
 	if rc.feedback != nil && rc.feedbackConfig != nil {
 		config := rc.feedbackConfig()
-		if config.PlaySoundOnRecord {
-			rc.machine.ArmPreviewWarmup()
-		}
 		rc.feedback.Start(config)
 	}
 	rc.floatUI.showRecording(handsFree)

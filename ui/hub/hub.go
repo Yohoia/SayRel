@@ -63,7 +63,6 @@ type SettingsView struct {
 	MicDevices               []MicDevice
 	MicDefaultLabel          string
 	PushToTalk               bool
-	ShowLiveTranscript       bool
 	AutoPunctuation          bool
 	AddTrailingSpace         bool
 	MuteWhileDictating       bool

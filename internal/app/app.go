@@ -165,7 +165,6 @@ func initializeApplication(icons Icons) {
 		MicDevices:               micDevices,
 		MicDefaultLabel:          micDefaultLabel,
 		PushToTalk:               cfg.PushToTalk,
-		ShowLiveTranscript:       cfg.ShowLiveTranscript,
 		AutoPunctuation:          cfg.AutoPunctuation,
 		AddTrailingSpace:         cfg.AddTrailingSpace,
 		MuteWhileDictating:       cfg.MuteWhileDictating,
@@ -221,7 +220,6 @@ func initializeApplication(icons Icons) {
 		next.HistoryRetentionDays = v.HistoryRetentionDays
 		next.MicDevice = v.MicDevice
 		next.PushToTalk = v.PushToTalk
-		next.ShowLiveTranscript = v.ShowLiveTranscript
 		next.AutoPunctuation = v.AutoPunctuation
 		next.AddTrailingSpace = v.AddTrailingSpace
 		next.MuteWhileDictating = v.MuteWhileDictating
@@ -259,9 +257,6 @@ func initializeApplication(icons Icons) {
 			wordLearning.Clear()
 		}
 		hubApp.RefreshDictionaryLearning()
-		if floatUI != nil {
-			floatUI.setLiveTranscript(next.ShowLiveTranscript)
-		}
 		applyAppearance(next.AppearancePreference)
 		mygo.App.SetLocale(next.Language)
 		if err := native.UpdateTargetShortcuts(shortcutTargets(next)); err != nil {
@@ -529,8 +524,6 @@ func initializeApplication(icons Icons) {
 		settings:            func() { mygo.RunOnMain(func() { hubApp.OpenMenu(hub.MenuSettings); hubApp.Show() }) },
 		translationSettings: func() { mygo.RunOnMain(hubApp.OpenTranslationSettings) },
 	})
-	// Explicit user extension: preserve the two-line live transcript preview.
-	floatUI.setLiveTranscript(cfg.ShowLiveTranscript)
 	controller.floatUI = floatUI
 	var microphoneHint microphoneNotice
 	controller.onMicrophoneStarted = func(device string) {
@@ -630,17 +623,6 @@ func initializeApplication(icons Icons) {
 	}
 	mygo.App.OnQuit(func() { controller.feedback.Stop(false) })
 
-	// Recheck ownership on the UI thread too: cancellation can happen
-	// between the producer's session check and the queued window update.
-	_ = machine.OnPartial(func(sessionID, text string) {
-		mygo.RunOnMain(func() {
-			state := machine.State()
-			if state.Context.SessionID != sessionID || state.Phase != recording.PhaseRecording && state.Phase != recording.PhaseStarting {
-				return
-			}
-			floatUI.setPartial(text)
-		})
-	})
 	_ = machine.OnState(func(state recording.State) {
 		mygo.RunOnMain(func() { hubApp.SetGuideRecordingState(state) })
 		if state.Phase == recording.PhaseIdle || state.Phase == recording.PhaseError || state.Phase == recording.PhaseFinishing {

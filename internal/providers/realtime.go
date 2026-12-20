@@ -810,9 +810,9 @@ func SupportsLiveTranscription(p Profile, model string) bool {
 	return strings.Contains(model, "realtime") || route == "message" || route == "streaming"
 }
 
-// StartLiveTranscription mirrors startLiveTranscription for qwen-asr: open a
-// streaming session that emits partials during recording.
-func StartLiveTranscription(ctx context.Context, p Profile, model string, req TranscriptionRequest, inputRate int, onPartial func(string), onReady func()) (*LiveSession, error) {
+// StartLiveTranscription opens a streaming session for the final transcript.
+// Intermediate provider hypotheses are intentionally not exposed to the UI.
+func StartLiveTranscription(ctx context.Context, p Profile, model string, req TranscriptionRequest, inputRate int, onReady func()) (*LiveSession, error) {
 	if !SupportsLiveTranscription(p, model) {
 		return nil, providerError("This model requires batch transcription")
 	}
@@ -823,5 +823,5 @@ func StartLiveTranscription(ctx context.Context, p Profile, model string, req Tr
 	if err != nil {
 		return nil, err
 	}
-	return openRealtimeTransport(ctx, url, headers, session, sampleRate, inputRate, readyOnOpen, p.ID, onPartial, onReady), nil
+	return openRealtimeTransport(ctx, url, headers, session, sampleRate, inputRate, readyOnOpen, p.ID, onReady), nil
 }

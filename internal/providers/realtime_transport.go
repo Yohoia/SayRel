@@ -108,8 +108,7 @@ type LiveOutcome struct {
 // LiveSession mirrors LiveTranscriptionSession: PCM is pushed during
 // recording and the final transcript is delivered on Result.
 type LiveSession struct {
-	outCh    chan LiveOutcome
-	partials chan string
+	outCh chan LiveOutcome
 
 	conn       *websocket.Conn
 	encoder    *StreamingPcm16
@@ -118,7 +117,6 @@ type LiveSession struct {
 	provider   string
 	ctx        context.Context
 	cancel     context.CancelFunc
-	onPartial  func(string)
 	onReady    func()
 
 	mu          sync.Mutex
@@ -136,10 +134,6 @@ type LiveSession struct {
 
 // Result returns the channel that delivers the final transcription outcome.
 func (l *LiveSession) Result() <-chan LiveOutcome { return l.outCh }
-
-// Partials returns the channel that delivers live partial transcripts, or nil
-// when none are available. The channel closes when the session settles.
-func (l *LiveSession) Partials() <-chan string { return l.partials }
 
 // PushPCM mirrors pushPcm: encode and queue the chunk for streaming.
 func (l *LiveSession) PushPCM(chunk []float32) {
@@ -191,7 +185,6 @@ func (l *LiveSession) deliver(out LiveOutcome) {
 		return
 	}
 	l.settled = true
-	close(l.partials)
 	l.mu.Unlock()
 	if l.connectT != nil {
 		l.connectT.Stop()
@@ -220,21 +213,6 @@ func (l *LiveSession) isSettled() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.settled
-}
-
-// emitPartial forwards a partial transcript unless the session has already
-// settled. It holds l.mu while sending so deliver's close cannot race a send.
-func (l *LiveSession) emitPartial(text string) {
-	l.mu.Lock()
-	if l.settled {
-		l.mu.Unlock()
-		return
-	}
-	select {
-	case l.partials <- text:
-	default:
-	}
-	l.mu.Unlock()
 }
 
 func (l *LiveSession) send(typ MessageType, data []byte) error {
@@ -366,12 +344,6 @@ func (l *LiveSession) readLoop() {
 			l.deliver(LiveOutcome{Result: TranscriptionResult{Text: res.Text, DetectedLanguage: res.DetectedLanguage, Provider: l.provider, ProviderPolish: res.ProviderPolish}})
 			return
 		}
-		if update.Partial != nil {
-			l.emitPartial(*update.Partial)
-			if l.onPartial != nil {
-				l.onPartial(*update.Partial)
-			}
-		}
 		if update.Ready {
 			l.markReady()
 		}
@@ -380,7 +352,7 @@ func (l *LiveSession) readLoop() {
 
 // openRealtimeTransport mirrors openRealtimeTransport: stream pushed PCM over
 // a WebSocket using the given session, delivering the result asynchronously.
-func openRealtimeTransport(ctx context.Context, url string, headers map[string]string, session RealtimeProtocol, sampleRate int, inputRate int, readyOnOpen bool, provider string, onPartial func(string), onReady func()) *LiveSession {
+func openRealtimeTransport(ctx context.Context, url string, headers map[string]string, session RealtimeProtocol, sampleRate int, inputRate int, readyOnOpen bool, provider string, onReady func()) *LiveSession {
 	hdr := http.Header{}
 	for k, v := range headers {
 		hdr.Set(k, v)
@@ -388,14 +360,12 @@ func openRealtimeTransport(ctx context.Context, url string, headers map[string]s
 	runCtx, cancel := context.WithCancel(ctx)
 	l := &LiveSession{
 		outCh:      make(chan LiveOutcome, 1),
-		partials:   make(chan string, 64),
 		encoder:    NewStreamingPcm16(inputRate, sampleRate),
 		session:    session,
 		sampleRate: sampleRate,
 		provider:   provider,
 		ctx:        runCtx,
 		cancel:     cancel,
-		onPartial:  onPartial,
 		onReady:    onReady,
 	}
 	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: hdr})

@@ -276,7 +276,6 @@ func (f *floatingUI) showIssueOnly(issue *floating.Issue) {
 	f.idle.Store(false)
 	f.set(func(b *floating.Bar) {
 		b.Status = floating.StatusError
-		b.Partial = ""
 		b.Issue = issue
 		b.ActionBusy = false
 		b.ActionError = ""
@@ -344,7 +343,6 @@ func (f *floatingUI) showStarting() {
 		b.Countdown = ""
 		b.Progress = 0
 		b.Bars = nil
-		b.Partial = ""
 		b.Issue = nil
 		b.ActionBusy = false
 		b.ActionError = ""
@@ -374,7 +372,6 @@ func (f *floatingUI) showLongPressing() {
 	f.gen.Add(1)
 	f.set(func(b *floating.Bar) {
 		b.Status = floating.StatusLongPressing
-		b.Partial = ""
 		b.Issue = nil
 		b.Countdown = ""
 		b.ShowHoverTip = false
@@ -411,7 +408,6 @@ func (f *floatingUI) finishProcessing() {
 		b.Status = status
 		b.Progress = 100
 		b.Bars = nil
-		b.Partial = ""
 	})
 	time.AfterFunc(350*time.Millisecond, func() {
 		if f.gen.Load() == gen {
@@ -431,7 +427,6 @@ func (f *floatingUI) hide() {
 	f.hoverMu.Unlock()
 	f.set(func(b *floating.Bar) {
 		b.Status = floating.StatusIdleHidden
-		b.Partial = ""
 		b.Issue = nil
 		b.Countdown = ""
 		b.ShowHoverTip = false
@@ -453,30 +448,9 @@ func (f *floatingUI) collapseWhenIdle() {
 	})
 }
 
-// setLiveTranscript changes presentation only. Partial results continue to
-// arrive while hidden, so enabling the preview during recording is immediate.
-func (f *floatingUI) setLiveTranscript(enabled bool) {
-	f.set(func(b *floating.Bar) { b.ShowLiveTranscript = enabled })
-}
-
-// setPartial stores the display-ready live transcript, keeping the last 240
-// Unicode code points exactly like the original renderer's slice(-240).
-func (f *floatingUI) setPartial(text string) {
-	text = lastRunes(text, 240)
-	f.set(func(b *floating.Bar) { b.Partial = text })
-}
-
 // setCountdown stores the MM:SS countdown shown during the final minute.
 func (f *floatingUI) setCountdown(text string) {
 	f.set(func(b *floating.Bar) { b.Countdown = text })
-}
-
-func lastRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[len(r)-n:])
 }
 
 func (f *floatingUI) startWaveform() {

@@ -356,7 +356,6 @@ type liveAdapter struct {
 func (a *liveAdapter) PushPCM(chunk []float32) { a.live.PushPCM(chunk) }
 func (a *liveAdapter) Finish()                 { a.live.Finish() }
 func (a *liveAdapter) Abort()                  { a.live.Abort() }
-func (a *liveAdapter) Partials() <-chan string { return a.live.Partials() }
 
 func (a *liveAdapter) Result() <-chan recording.LiveOutcome {
 	ch := make(chan recording.LiveOutcome, 1)
@@ -395,7 +394,7 @@ func (c *Controller) BeginLive(session *recording.Session) recording.LiveSession
 		Mode:           string(session.Mode),
 		ProviderPolish: session.Mode == recording.ModeVoiceTranscript && config.PolishLevel != "raw",
 	}
-	live, err := providers.StartLiveTranscription(context.Background(), profile, model, req, sampleRate, nil, nil)
+	live, err := providers.StartLiveTranscription(context.Background(), profile, model, req, sampleRate, nil)
 	if err != nil {
 		return nil
 	}

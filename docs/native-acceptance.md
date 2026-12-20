@@ -12,18 +12,6 @@
 
 用户随后复测，诊断为 `difference=other`：before/expected/actual 分别为 1093/1113/1055 UTF-16，首差异位置 0，读取 10 次；已排除本次仅末尾空格或换行规范化导致的匹配失败，仍未锁定 Kero 读回内容变化的具体原因。该条记录已完成，但用户报告 Thinking 悬浮条偶发停留；未修改收尾代码，按用户要求重启后，用户确认悬浮条恢复正常消失，暂时观察。隔离 `check_answer_window.py` 四场景通过，不将其算作偶发收尾问题已修复。
 
-## 2026-11-10：未说话时出现实时字幕
-
-用户截图显示按 Fn 后、尚未说话时字幕出现“不是”。静态检查：`showStarting` 和 idle/取消会清空 Partial，Machine 和主线程分别检查 session，原生 audioStart 也清空 pending PCM。未读取用户当前输入、录音、历史或凭据，未请求真实模型，因此截图个案的精确来源仍待实机验证。
-
-可重复缺口：`go test ./internal/recording -run '^TestSilentSessionDoesNotDisplayProviderWords$' -count=1 -v` 在修复前失败，未收到音频和收到全零 PCM 时，服务商合成 partial“不是”均被转发。测试直接调用实际 Machine partial 路径，无网络、无录音。
-
-修复为 session 保存 `previewHasSound`，本轮 PCM 通过现有 `soundInWindow` 后才向字幕订阅者转发 partial。沿用 Typeless `analysis/beautified/renderer/static/mjs/BHIm7wKJ.mjs:3983–4033` 的声音检测，不改无声六秒提示、最终转写或字幕布局。新 session 自动重置门控；已检测声音后的停顿不阻止字幕修正。它只能过滤尚无音频/静音时的猜词，不能区分人声与环境声、提示音，也不能根除识别服务幻觉。
-
-回归测试由失败转为通过，正常 partial、旧 session/停止后的 partial 保护通过。录音、应用、悬浮三包 race 与 vet 通过；全仓测试通过（仍跳过五个会读取用户实时输入的 native 测试）。未将合成验证记作用户截图场景实机通过。
-
-正式 `mygo build -sign 'SayRel Local Signing'`、严格签名校验及 diff 检查通过；经 LaunchServices 重启正式应用，新进程 PID 39074。未使用真实录音或真实模型验收本次字幕问题。
-
 日期：2026-11-05。按“真实听写 → 操作及异常 → 翻译与提问 → 数据功能 → 发布”的顺序推进；界面截图、模拟协议和真实设备分别记录，不相互替代。
 
 | 项目 | 当前证据 | 结论 |

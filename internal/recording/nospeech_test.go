@@ -374,38 +374,6 @@ func TestSoundInWindowMatchesByteTimeDomainThreshold(t *testing.T) {
 	}
 }
 
-func TestPreviewSpeechInWindowRejectsNoiseAndOffset(t *testing.T) {
-	if previewSpeechInWindow(make([]float32, 2048)) {
-		t.Fatal("digital silence opened the preview gate")
-	}
-	noise := make([]float32, 2048)
-	for i := range noise {
-		if i%2 == 0 {
-			noise[i] = .006
-		} else {
-			noise[i] = -.006
-		}
-	}
-	if previewSpeechInWindow(noise) {
-		t.Fatal("constant microphone offset opened the preview gate")
-	}
-	if !previewSpeechInWindow(previewSpeechTestChunk()) {
-		t.Fatal("speech-like audio did not open the preview gate")
-	}
-}
-
-func previewSpeechTestChunk() []float32 {
-	chunk := make([]float32, 2048)
-	for i := range chunk {
-		if i%2 == 0 {
-			chunk[i] = .08
-		} else {
-			chunk[i] = -.08
-		}
-	}
-	return chunk
-}
-
 func TestLatestSamplesUsesAnalyserWindow(t *testing.T) {
 	frames := [][]float32{{1, 2, 3}, {4, 5}, {6}}
 	got := latestSamples(frames, 4)

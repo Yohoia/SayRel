@@ -2,8 +2,6 @@ package floating
 
 import (
 	_ "embed"
-	"regexp"
-	"strings"
 	"sync"
 	"time"
 
@@ -11,18 +9,14 @@ import (
 	"github.com/yohoia/mygo-sayrel/ui/brand"
 )
 
-var reTranscriptNewline = regexp.MustCompile(`\s*\n\s*`)
-
 // Bar holds the state the floating capsule renders. It mirrors the subset of
 // the original FloatingBarApp used by the voice_transcript / voice_command
-// modes: the capsule plus the live transcript partial.
+// modes.
 type Bar struct {
 	Status                              Status
 	Countdown                           string
 	Progress                            float64
 	Bars                                []float32
-	Partial                             string
-	ShowLiveTranscript                  bool
 	MicrophoneDevice                    string
 	Issue                               *Issue
 	LearnedNotice                       *LearnedNotice
@@ -38,7 +32,6 @@ type Bar struct {
 	onAddLanguage                       func()
 	languageOpen                        bool
 	translationWidth, translationOffset float32
-	transcript                          transcriptLayout
 	microphoneNoticeUntil               time.Time
 
 	onAction    func()
@@ -97,8 +90,8 @@ func (b *Bar) PillRect() ui.Rect {
 	return r
 }
 
-// View renders the capsule and its surrounding alert, transcript, bubble and
-// tooltip. The capsule is always built (opacity 0 when idle-hidden or
+// View renders the capsule and its surrounding alert, bubble and tooltip. The
+// capsule is always built (opacity 0 when idle-hidden or
 // long-pressing) so its size/opacity transitions can animate.
 func (b *Bar) View(c *ui.Context) {
 	// The floating overlay must be transparent outside the capsule; the
@@ -123,9 +116,6 @@ func (b *Bar) View(c *ui.Context) {
 		}
 		b.learnedWordNotice(c)
 		b.microphoneNotice(c)
-		if b.showTranscript() {
-			b.liveTranscript(c)
-		}
 		if b.recordingModeVisible() {
 			b.modeIndicator(c)
 		}
@@ -179,20 +169,6 @@ func (b *Bar) View(c *ui.Context) {
 	})
 }
 
-// showTranscript mirrors the original LiveTranscript mount condition:
-// non-empty partial text during recording, hands-free and dictating phases.
-func (b *Bar) showTranscript() bool {
-	if !b.ShowLiveTranscript || strings.TrimSpace(b.Partial) == "" {
-		return false
-	}
-	switch b.Status {
-	case StatusRecording, StatusHandsFree, StatusRecordingDictating, StatusHandsFreeDictating:
-		return true
-	default:
-		return false
-	}
-}
-
 // DOsqn1Op.js Co(): shortcut reference above the hidden capsule, kept
 // visible until the held shortcut is released (BHIm7wKJ long_pressing).
 func (b *Bar) longPressBubble(c *ui.Context) {
@@ -240,11 +216,6 @@ func (b *Bar) hoverTooltip(c *ui.Context) {
 		Children(func() {
 			ui.Text(c, ft(c, "microphone__voice_recording_control__tooltip__click_to_start")).FontSize(12).FixedLineHeight(18).TextColor(tooltipForeground)
 		})
-}
-
-// normalizeTranscript mirrors LiveTranscript's text.replace(/\s*\n\s*/g, ' ').
-func normalizeTranscript(s string) string {
-	return reTranscriptNewline.ReplaceAllString(s, " ")
 }
 
 // floatingAlert renders a Typeless alert (Wi in BHIm7wKJ.mjs): max width

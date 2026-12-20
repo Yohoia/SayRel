@@ -6,18 +6,6 @@ import (
 	"github.com/egoist/mygo"
 )
 
-func TestLastRunes(t *testing.T) {
-	if got := lastRunes("hello", 3); got != "llo" {
-		t.Fatalf("lastRunes(hello, 3) = %q, want llo", got)
-	}
-	if got := lastRunes("hello", 10); got != "hello" {
-		t.Fatalf("lastRunes(hello, 10) = %q, want hello", got)
-	}
-	if got := lastRunes("你好世界", 2); got != "世界" {
-		t.Fatalf("lastRunes(multibyte, 2) = %q, want 世界", got)
-	}
-}
-
 func TestFloatingBarBounds(t *testing.T) {
 	area := mygo.Rectangle{X: 0, Y: 0, Width: 1440, Height: 900}
 	x, y, w, h := floatingBarBounds(area, true)

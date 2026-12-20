@@ -8,23 +8,22 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestMicrophoneDeviceNoticeExpiresAndKeepsTranscriptPosition(t *testing.T) {
-	b := &Bar{Status: StatusHandsFree, ShowLiveTranscript: true, Partial: "实时字幕保持在悬浮条上方。"}
+func TestMicrophoneDeviceNoticeExpires(t *testing.T) {
+	b := &Bar{Status: StatusHandsFree}
 	tt := ui.NewTester(b.View, 750, 500)
 	tt.SetLocale("zh-CN")
 	tt.Frame()
 	pill := b.PillRect()
-	transcript, _ := tt.Find(b.Partial)
 	b.ShowMicrophoneNotice("MacBook Pro 麦克风", tt.Now())
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 	if !tt.HasText("使用中MacBook Pro 麦克风") {
 		t.Fatal("device label not shown after successful recording start")
 	}
-	if got, _ := tt.Find(b.Partial); got != transcript || b.PillRect() != pill {
-		t.Fatal("microphone notice moved existing transcript or capsule")
+	if b.PillRect() != pill {
+		t.Fatal("microphone notice moved capsule")
 	}
-	floatingShot(t, tt, "microphone-device-with-transcript")
+	floatingShot(t, tt, "microphone-device")
 	tt.Advance(1749 * time.Millisecond)
 	if !tt.HasText("使用中MacBook Pro 麦克风") {
 		t.Fatal("device notice disappeared before 2000ms")
@@ -33,8 +32,8 @@ func TestMicrophoneDeviceNoticeExpiresAndKeepsTranscriptPosition(t *testing.T) {
 	if tt.HasText("使用中MacBook Pro 麦克风") {
 		t.Fatal("device notice did not expire automatically at 2000ms")
 	}
-	if got, _ := tt.Find(b.Partial); got != transcript || b.PillRect() != pill {
-		t.Fatal("expiry moved transcript or capsule")
+	if b.PillRect() != pill {
+		t.Fatal("expiry moved capsule")
 	}
 	for _, status := range []Status{StatusLongPressing, StatusError, StatusIdleHidden, StatusRecordingDictating} {
 		b.ShowMicrophoneNotice("USB", tt.Now())

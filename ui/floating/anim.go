@@ -13,7 +13,7 @@ var (
 	// cubic-bezier(0.05, 0.6, 0.4, 0.95).
 	capsuleEase = ui.CubicBezier(0.05, 0.6, 0.4, 0.95)
 	// alertEase mirrors base.css --ease:
-	// cubic-bezier(.22,.61,.36,1), used by the alert and transcript.
+	// cubic-bezier(.22,.61,.36,1), used by the alert.
 	alertEase = ui.CubicBezier(0.22, 0.61, 0.36, 1)
 )
 

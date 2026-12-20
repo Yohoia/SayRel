@@ -87,7 +87,6 @@ type Settings struct {
 	InterfaceLanguageHistory   []string                     `json:"interfaceLanguageHistory,omitempty"`
 	TranslationTargetHistory   []string                     `json:"translationTargetHistory,omitempty"`
 	MuteWhileDictating         bool                         `json:"muteWhileDictating"`
-	ShowLiveTranscript         bool                         `json:"showLiveTranscript"`
 	MicDevice                  string                       `json:"micDevice"`
 	AutoPunctuation            bool                         `json:"autoPunctuation"`
 	AddTrailingSpace           bool                         `json:"addTrailingSpace"`
@@ -141,7 +140,6 @@ func Defaults() Settings {
 		TranslationTargetLanguages: []string{},
 		TranslationTargetLanguage:  "",
 		MuteWhileDictating:         true,
-		ShowLiveTranscript:         true, // Explicitly requested extension.
 		AutoPunctuation:            true,
 		AddTrailingSpace:           true,
 		PlaySoundOnRecord:          true,
